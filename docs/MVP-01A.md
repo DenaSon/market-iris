@@ -2,7 +2,7 @@
 
 ## Scope and implementation
 
-This increment introduces a non-trading Expert Advisor, a validated configuration module, a small application lifecycle coordinator, structured terminal logging, and a native MQL5 smoke-test script. No market strategy, signal engine, execution or position management is implemented yet. It cannot place, modify or close an order.
+Historical scope at MVP-01A: this increment introduces a non-trading Expert Advisor, a validated configuration module, a small application lifecycle coordinator, structured terminal logging, and a native MQL5 smoke-test script. No market strategy, signal engine, execution or position management is implemented yet. It cannot place, modify or close an order.
 
 - `InpTimeframe`: current chart timeframe by default, or an explicit supported timeframe.
 - `InpLogFirstTick`: emit one diagnostic event on the first tick of each initialization.
@@ -25,8 +25,8 @@ Use a demo terminal. From MT5 select File > Open Data Folder, then:
 | Check | Expected result |
 | --- | --- |
 | Compile EA and test script | Zero errors and warnings |
-| Run test script on demo chart | Journal includes nine PASS cases and SUMMARY total=9 failed=0 |
-| Attach with default inputs | INIT_OK with DIAGNOSTIC_ONLY_NO_TRADING and resolved chart timeframe |
+| Run test script on demo chart | Journal includes all PASS cases and a zero-failure SUMMARY (nine cases at MVP-01A; see the current phase for updated count) |
+| Attach with default inputs | INIT_OK with no-trading mode and resolved chart timeframe |
 | First tick while market is active | One FIRST_TICK log only per initialization |
 | Disable first-tick logging and reinitialize | INIT_OK, no FIRST_TICK log |
 | Select explicit timeframe and reinitialize | INIT_OK with selected timeframe |
@@ -36,11 +36,11 @@ Use a demo terminal. From MT5 select File > Open Data Folder, then:
 
 ## Verification status
 
-The proposed [GitHub Actions workflow](CI.md) compiles the EA and runs the native test script. Hosted execution must be verified by actual workflow results. Manual demo chart lifecycle and Strategy Tester smoke checks remain separate.
+MVP-01A native verification passed in [CI run 2](https://github.com/DenaSon/market-iris/actions/runs/49163919091) with both compilations clean and nine assertions passing. Subsequent revisions must pass their own CI. Manual demo chart lifecycle and Strategy Tester smoke checks remain separate.
 
 ## Next increments
 
-- MVP-01B: closed-bar market data, one agreed strategy and signal generation.
+- [MVP-01B](MVP-01B.md): closed-bar market data, an experimental strategy and signal generation.
 - MVP-01C: independent risk and demo-only execution controls.
 - MVP-01D: integration testing and initial backtest.
 

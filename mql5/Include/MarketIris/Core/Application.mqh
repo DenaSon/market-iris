@@ -3,53 +3,100 @@
 
 #include <MarketIris/Config/Config.mqh>
 #include <MarketIris/Logging/Logger.mqh>
+#include <MarketIris/Strategy/EmaCross.mqh>
 
 class CMarketIrisApp
 {
 private:
    SMarketIrisConfig m_config;
+   CClosedBarGate m_gate;
    bool m_ready;
    bool m_seen_tick;
+   datetime m_warning_bar;
+   string m_warning_reason;
+
+   void WarnOnce(const datetime bar_time, const string reason)
+   {
+      if(m_warning_bar == bar_time && m_warning_reason == reason)
+         return;
+      m_warning_bar = bar_time;
+      m_warning_reason = reason;
+      MI_Log("WARN", "DATA_PENDING", m_config.symbol, m_config.timeframe, reason);
+   }
 
 public:
    CMarketIrisApp()
    {
       m_ready = false;
       m_seen_tick = false;
+      m_warning_bar = 0;
+      m_warning_reason = "";
    }
 
-   int Start(const string symbol,
-             const ENUM_TIMEFRAMES chart_timeframe,
-             const ENUM_TIMEFRAMES requested_timeframe,
-             const bool log_first_tick)
+   int Start(const string symbol, const ENUM_TIMEFRAMES chart_timeframe,
+             const ENUM_TIMEFRAMES requested_timeframe, const bool log_first_tick,
+             const int fast_period = 9, const int slow_period = 21, const int atr_period = 14)
    {
       m_ready = false;
       m_seen_tick = false;
+      m_gate.Reset();
+      m_warning_bar = 0;
+      m_warning_reason = "";
       string reason;
-      if(!MI_LoadConfig(symbol, chart_timeframe, requested_timeframe,
-                        log_first_tick, m_config, reason))
+      if(!MI_LoadConfig(symbol, chart_timeframe, requested_timeframe, log_first_tick,
+                        m_config, reason, fast_period, slow_period, atr_period))
       {
          MI_Log("ERROR", "INIT_REJECTED", symbol, requested_timeframe, reason);
          return INIT_PARAMETERS_INCORRECT;
       }
       m_ready = true;
       MI_Log("INFO", "INIT_OK", m_config.symbol, m_config.timeframe,
-             "DIAGNOSTIC_ONLY_NO_TRADING");
+             StringFormat("SIGNAL_ONLY_NO_TRADING strategy=%s fast=%d slow=%d atr=%d",
+                          MI_STRATEGY_VERSION, fast_period, slow_period, atr_period));
       return INIT_SUCCEEDED;
    }
 
    void Tick()
    {
-      if(!m_ready || m_seen_tick)
+      if(!m_ready)
          return;
 
-      m_seen_tick = true;
-      if(m_config.log_first_tick)
-         MI_Log("INFO", "FIRST_TICK", m_config.symbol, m_config.timeframe,
-                "EVENT_LOOP_ACTIVE");
+      if(!m_seen_tick)
+      {
+         m_seen_tick = true;
+         if(m_config.log_first_tick)
+            MI_Log("INFO", "FIRST_TICK", m_config.symbol, m_config.timeframe,
+                   "EVENT_LOOP_ACTIVE");
+      }
 
-      // MVP-01B will introduce market data and strategy evaluation.
-      // No signal generation, order submission or position modification here.
+      const datetime candidate = iTime(m_config.symbol, m_config.timeframe, 1);
+      if(candidate <= 0)
+      {
+         WarnOnce(0, "NO_CLOSED_BAR");
+         return;
+      }
+      if(!m_gate.ShouldEvaluate(candidate))
+         return;
+
+      MqlRates rates[];
+      string reason;
+      SMarketIrisSignal signal;
+      if(!MI_ReadClosedBars(m_config, candidate, rates, reason) ||
+         !MI_EvaluateEmaCross(m_config, rates, signal, reason))
+      {
+         WarnOnce(candidate, reason);
+         return;
+      }
+
+      m_gate.Commit(candidate);
+      m_warning_bar = 0;
+      m_warning_reason = "";
+      MI_Log("INFO", "BAR_DECISION", m_config.symbol, m_config.timeframe,
+             StringFormat("id=%s action=%s reason=%s bar_open=%I64d close=%.10g fast=%.10g slow=%.10g atr=%.10g",
+                          signal.id, MI_ActionName(signal.action), signal.reason,
+                          (long)signal.bar_time, signal.close_price, signal.fast_ema,
+                          signal.slow_ema, signal.atr));
+      // Signals are diagnostic. There is deliberately no order or position API.
    }
 
    void Stop(const int reason)
@@ -59,6 +106,7 @@ public:
                 IntegerToString(reason));
       m_ready = false;
       m_seen_tick = false;
+      m_gate.Reset();
    }
 };
 

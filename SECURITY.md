@@ -1,6 +1,6 @@
 # Security policy
 
-MarketIris currently includes a non-trading MQL5 diagnostic foundation. Never commit broker credentials, account identifiers, API keys, Telegram bot tokens, personal data or production configuration. Use environment variables or a suitable secret manager for future backend credentials, and sanitized fixtures for testing.
+MarketIris currently includes a non-trading MQL5 signal engine. Never commit broker credentials, account identifiers, API keys, Telegram bot tokens, personal data or production configuration. Use environment variables or a suitable secret manager for future backend credentials, and sanitized fixtures for testing.
 
 Future control interfaces must authenticate and authorize commands, enforce account ownership, expire commands, prevent replays, and never allow external requests to bypass hard risk controls. Keep the ability to disable new entries without disabling protection of open positions.
 

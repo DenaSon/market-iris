@@ -4,7 +4,7 @@
 
 MarketIris is a planned modular, scalable, AI-assisted trading platform, starting with MetaTrader 5 and forex. It will evolve incrementally based on reproducible tests, demo trading and measured user feedback.
 
-> Status: MVP-01A foundation implemented; native compilation and smoke testing pending. This diagnostic Expert Advisor is not a working trading robot. No profitability or accuracy claims are made. Trading involves risk; use demo accounts during development.
+> Status: MVP-01B adds a signal-only experimental strategy; native CI and market-feed integration must be verified for this revision. No order execution is implemented. No profitability or accuracy claims are made. Trading involves risk; use demo accounts during development.
 
 ## Architecture
 
@@ -47,6 +47,7 @@ Python, Django, BaaS, ONNX, dedicated model training, GPU hosting and microservi
 - [Development roadmap](docs/ROADMAP.md)
 - [MVP-01 specification](docs/MVP-01.md)
 - [MVP-01A installation and smoke tests](docs/MVP-01A.md)
+- [MVP-01B signal engine](docs/MVP-01B.md)
 - [Testing and evaluation](docs/TESTING.md)
 - [Automated verification](docs/CI.md)
 - [Decision log](docs/DECISIONS.md)
@@ -54,7 +55,7 @@ Python, Django, BaaS, ONNX, dedicated model training, GPU hosting and microservi
 
 ## Getting started
 
-The MQL5 foundation source is in `mql5/`. Follow the [MVP-01A installation guide](docs/MVP-01A.md) to compile and exercise the non-trading Expert Advisor and test script in a demo terminal. No compiled release is provided. Strategy, symbol, timeframe, broker and risk settings remain to be agreed.
+The MQL5 foundation source is in `mql5/`. Follow the [MVP-01A installation guide](docs/MVP-01A.md) to compile and exercise the non-trading Expert Advisor and test script in a demo terminal. No compiled release is provided. The EMA crossover strategy is an experimental configurable test baseline; production strategy, symbol, timeframe, broker and risk settings remain to be agreed.
 
 ## License
 
