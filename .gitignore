@@ -24,3 +24,6 @@
 .vscode/
 .DS_Store
 Thumbs.db
+
+# CI reports
+/ci-artifacts/

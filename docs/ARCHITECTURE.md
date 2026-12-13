@@ -15,12 +15,13 @@ Status: proposed baseline, subject to iterative validation.
 | Configuration | Validate input parameters, defaults and configuration versions. |
 | Audit Log | Record decisions, rejection reasons, execution outcomes and configuration versions. |
 
-Proposed source layout (not yet implemented):
+Target source layout (partially implemented in MVP-01A):
 
 ```text
 mql5/
   Experts/MarketIris.mq5
   Include/MarketIris/
+    Core/
     MarketData/
     Strategy/
     Signals/
@@ -32,6 +33,8 @@ mql5/
   Tests/
   Presets/
 ```
+
+The foundation currently implements the Expert Advisor, Core, Config and Logging modules, plus a native test script. Remaining directories are intentionally not scaffolded with empty implementations.
 
 Strategy output must not bypass the risk engine. The execution layer must check live market conditions again immediately before submitting orders. Account mode (netting or hedging), broker-specific lot steps, stop levels and order filling modes must be handled explicitly. Position ownership must be unambiguous; in netting mode, mixed ownership on the same symbol must be rejected or handled by an explicitly tested policy.
 

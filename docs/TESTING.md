@@ -19,4 +19,4 @@ Record the exact historical input available at decision time and the structured 
 
 ## CI
 
-Start with repository hygiene and documentation checks. Validate a Windows runner/MetaEditor compilation approach before declaring automated MQL5 compilation supported. Keep tester logs and reports as artifacts where practical. Do not mark an unexecuted test as passed.
+See [automated verification](CI.md) for the Windows runner/MetaEditor pipeline. Validate the first hosted run before declaring automated MQL5 compilation and native execution supported. Keep tester logs and reports as artifacts where practical. Do not mark an unexecuted test as passed.
