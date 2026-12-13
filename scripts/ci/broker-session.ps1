@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][string]$Portable,
     [Parameter(Mandatory)][string]$Reports,
-    [Parameter(Mandatory)][hashtable]$Demo
+    [Parameter(Mandatory)][hashtable]$Demo,
+    [string]$DiscoveryPython
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -62,6 +63,33 @@ try{
         checked_at_utc=[DateTime]::UtcNow.ToString('o')
     }
     $evidence | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Reports 'broker-evidence.json') -Encoding utf8
+    if($DiscoveryPython){
+        $resolution=Join-Path $Reports 'symbol-resolution.json'
+        Remove-Item -LiteralPath $resolution -Force -ErrorAction SilentlyContinue
+        $script=Join-Path $PSScriptRoot 'discover_symbols.py'
+        $args=@(('-B'),('"{0}"' -f $script),'--terminal',('"{0}"' -f (Join-Path $Portable 'terminal64.exe')),
+                '--login',$Demo.Login,'--server',$Demo.Server,'--reports',('"{0}"' -f $Reports))
+        if($Demo.ContainsKey('SymbolOverride') -and $Demo.SymbolOverride){
+            if($Demo.SymbolOverride -cnotmatch '^[A-Za-z0-9._#-]{1,63}$'){throw 'Invalid SymbolOverride'}
+            $args+=@('--preferred',$Demo.SymbolOverride)
+        }
+        Write-Host 'SYMBOL DISCOVERY START'
+        $discover=Start-Process -FilePath $DiscoveryPython -ArgumentList $args -PassThru -NoNewWindow
+        if(-not $discover.WaitForExit(90000)){
+            Stop-Process -Id $discover.Id -Force -ErrorAction SilentlyContinue
+            throw 'SYMBOL_DISCOVERY_TIMEOUT'
+        }
+        if($discover.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $resolution)){
+            throw 'SYMBOL_DISCOVERY_FAILED: see catalog and adapter output'
+        }
+        $resolved=Get-Content -LiteralPath $resolution -Raw | ConvertFrom-Json
+        if($resolved.schema -ne 1 -or $resolved.canonical -cne 'EURUSD' -or
+           $resolved.server -cne $Demo.Server -or $resolved.symbol -cnotmatch '^[A-Za-z0-9._#-]{1,63}$' -or
+           [string]::IsNullOrWhiteSpace($resolved.common_path) -or
+           [IO.Path]::GetFullPath($resolved.data_path) -ne [IO.Path]::GetFullPath($Portable)){
+            throw 'Invalid symbol resolution evidence'
+        }
+    }
 }finally{
     try{
         if($null -ne $process -and -not $process.HasExited){
@@ -84,4 +112,7 @@ try{
 # Documented shared folder, identical for normal and portable installations.
 # The unique native tester CSV remains mandatory evidence; a wrong path cannot pass.
 $common=Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'MetaQuotes/Terminal/Common'
+if($DiscoveryPython){
+    return @{common_path=$resolved.common_path;data_path=$resolved.data_path;symbol=$resolved.symbol}
+}
 return @{common_path=$common;data_path=$Portable}

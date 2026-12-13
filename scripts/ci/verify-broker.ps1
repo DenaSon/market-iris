@@ -76,9 +76,11 @@ try {
         Compile-Mql5 $ea $editor $mql
     }
     $demo=Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'demo-account.psd1')
-    $probe=& (Join-Path $PSScriptRoot 'broker-session.ps1') -Portable $portable -Reports $reports -Demo $demo
+    $discoveryPython=if($Mode -eq 'backtest'){Join-Path $env:RUNNER_TEMP 'marketiris-discovery/Scripts/python.exe'}else{''}
+    if($discoveryPython -and -not (Test-Path -LiteralPath $discoveryPython)){throw 'SYMBOL_DISCOVERY_ENVIRONMENT_MISSING'}
+    $probe=& (Join-Path $PSScriptRoot 'broker-session.ps1') -Portable $portable -Reports $reports -Demo $demo -DiscoveryPython $discoveryPython
     if($Mode -eq 'backtest'){
-        & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion -CommonRoot $probe.common_path -DataRoot $probe.data_path -Demo $demo
+        & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion -CommonRoot $probe.common_path -DataRoot $probe.data_path -Demo $demo -Symbol $probe.symbol
     }
 } finally {
     # GitHub-hosted ephemeral runner; never publish account config or terminal data.

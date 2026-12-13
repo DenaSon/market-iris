@@ -4,10 +4,13 @@ param(
     [Parameter(Mandatory)][string]$CompilerVersion,
     [Parameter(Mandatory)][string]$CommonRoot,
     [Parameter(Mandatory)][string]$DataRoot,
-    [Parameter(Mandatory)][hashtable]$Demo
+    [Parameter(Mandatory)][hashtable]$Demo,
+    [Parameter(Mandatory)][string]$Symbol
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
+if($Symbol -cnotmatch '^[A-Za-z0-9._#-]{1,63}$'){throw 'Invalid resolved symbol'}
+Write-Host "BACKTEST SYMBOL canonical=EURUSD actual=$Symbol"
 $ciCulture=[Globalization.CultureInfo]::InvariantCulture
 $investorPassword=[Environment]::GetEnvironmentVariable('MT5_INVESTOR_PASSWORD')
 if ([string]::IsNullOrWhiteSpace($investorPassword)) {throw 'BACKTEST_BLOCKED: missing investor access'}
@@ -82,7 +85,7 @@ AllowDllImport=0
 Login=$($Demo.Login)
 Expert=MarketIris.ex5
 ExpertParameters=$presetName
-Symbol=EURUSD
+Symbol=$Symbol
 Period=M15
 Model=0
 ExecutionMode=0
@@ -150,7 +153,7 @@ ShutdownTerminal=1
     $rows=@(Import-Csv -LiteralPath $marker -Delimiter ';')
     if($rows.Count -ne 1) {throw "Expected exactly one native result: $name"}
     $row=$rows[0]
-    if($row.schema -ne '1' -or $row.run_id -ne $id -or $row.symbol -ne 'EURUSD' -or
+    if($row.schema -ne '1' -or $row.run_id -ne $id -or $row.symbol -cne $Symbol -or
        $row.timeframe -ne 'PERIOD_M15' -or $row.currency -ne 'USD' -or
        (Read-Number $row 'leverage') -ne 100 -or
        $row.server -ne $Demo.Server) {throw "Unexpected tester environment: $name"}
@@ -192,7 +195,7 @@ ShutdownTerminal=1
     $winRate=if($trades -gt 0){100*$wins/$trades}else{$null}
     $results+= [pscustomobject]@{
         scenario=$name;run_id=$id;source_commit=$env:GITHUB_SHA;compiler_version=$CompilerVersion;
-        server=$row.server;symbol=$row.symbol;timeframe=$row.timeframe;currency=$row.currency;
+        server=$row.server;canonical_symbol='EURUSD';symbol=$row.symbol;timeframe=$row.timeframe;currency=$row.currency;
         from_requested=$from;to_requested_exclusive=$to;
         first_tick_server_time=[DateTimeOffset]::FromUnixTimeSeconds([long]$first).ToString('yyyy-MM-dd HH:mm:ss');
         last_tick_server_time=[DateTimeOffset]::FromUnixTimeSeconds([long]$last).ToString('yyyy-MM-dd HH:mm:ss');
@@ -212,7 +215,7 @@ ShutdownTerminal=1
 if($results.Count -ne 3) {throw 'Incomplete backtest matrix'}
 $baseline=$results[1];$comparison=$results[2];$control=$results[0]
 foreach($r in @($baseline,$comparison)) {
-    if($r.server -ne $control.server -or $r.ticks -ne $control.ticks -or
+    if($r.server -ne $control.server -or $r.symbol -cne $control.symbol -or $r.ticks -ne $control.ticks -or
        $r.first_tick_server_time -ne $control.first_tick_server_time -or
        $r.last_tick_server_time -ne $control.last_tick_server_time) {
         throw 'Scenario history differs; comparison is not valid'
