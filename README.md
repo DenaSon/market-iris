@@ -4,7 +4,7 @@
 
 MarketIris is a planned modular, scalable, AI-assisted trading platform, starting with MetaTrader 5 and forex. It will evolve incrementally based on reproducible tests, demo trading and measured user feedback.
 
-> Status: pre-MVP. This repository contains planning documentation, not a working trading robot. No profitability or accuracy claims are made. Trading involves risk; use demo accounts during development.
+> Status: MVP-01A foundation implemented; native compilation and smoke testing pending. This diagnostic Expert Advisor is not a working trading robot. No profitability or accuracy claims are made. Trading involves risk; use demo accounts during development.
 
 ## Architecture
 
@@ -46,13 +46,14 @@ Python, Django, BaaS, ONNX, dedicated model training, GPU hosting and microservi
 - [Architecture](docs/ARCHITECTURE.md)
 - [Development roadmap](docs/ROADMAP.md)
 - [MVP-01 specification](docs/MVP-01.md)
+- [MVP-01A installation and smoke tests](docs/MVP-01A.md)
 - [Testing and evaluation](docs/TESTING.md)
 - [Decision log](docs/DECISIONS.md)
 - [Security policy](SECURITY.md)
 
 ## Getting started
 
-There is no executable yet. Begin by reviewing the MVP-01 specification and confirming the strategy, symbol, timeframe, broker and demo-account environment. Implementation and installation instructions will follow once code exists.
+The MQL5 foundation source is in `mql5/`. Follow the [MVP-01A installation guide](docs/MVP-01A.md) to compile and exercise the non-trading Expert Advisor and test script in a demo terminal. No compiled release is provided. Strategy, symbol, timeframe, broker and risk settings remain to be agreed.
 
 ## License
 
