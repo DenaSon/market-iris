@@ -1,7 +1,7 @@
 #ifndef MARKETIRIS_CONFIG_MQH
 #define MARKETIRIS_CONFIG_MQH
 
-#define MI_CONFIG_VERSION 2
+#define MI_CONFIG_VERSION 3
 
 struct SMarketIrisConfig
 {

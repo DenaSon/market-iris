@@ -4,12 +4,15 @@
 #include <MarketIris/Config/Config.mqh>
 #include <MarketIris/Logging/Logger.mqh>
 #include <MarketIris/Strategy/EmaCross.mqh>
+#include <MarketIris/Execution/DemoExecution.mqh>
 
 class CMarketIrisApp
 {
 private:
    SMarketIrisConfig m_config;
    CClosedBarGate m_gate;
+   SMIRiskConfig m_risk;
+   CMIDemoExecution m_execution;
    bool m_ready;
    bool m_seen_tick;
    datetime m_warning_bar;
@@ -35,11 +38,17 @@ public:
 
    int Start(const string symbol, const ENUM_TIMEFRAMES chart_timeframe,
              const ENUM_TIMEFRAMES requested_timeframe, const bool log_first_tick,
-             const int fast_period = 9, const int slow_period = 21, const int atr_period = 14)
+             const int fast_period = 9, const int slow_period = 21, const int atr_period = 14,
+             const bool demo_execution=false, const double risk_pct=0.5,
+             const double daily_loss_pct=2.0, const double max_lots=0.1,
+             const double stop_atr=2.0, const double reward_ratio=2.0,
+             const int max_spread_points=30, const int deviation_points=10,
+             const int max_signal_age_seconds=60, const ulong magic=20260101)
    {
       m_ready = false;
       m_seen_tick = false;
       m_gate.Reset();
+      m_execution.Reset();
       m_warning_bar = 0;
       m_warning_reason = "";
       string reason;
@@ -49,10 +58,19 @@ public:
          MI_Log("ERROR", "INIT_REJECTED", symbol, requested_timeframe, reason);
          return INIT_PARAMETERS_INCORRECT;
       }
+      if(!MI_LoadRiskConfig(m_risk,reason,demo_execution,risk_pct,daily_loss_pct,max_lots,
+                            stop_atr,reward_ratio,max_spread_points,deviation_points,max_signal_age_seconds,magic) ||
+         (demo_execution && !MI_ExecutionAllowed(true,(bool)MQLInfoInteger(MQL_TESTER),
+                             (ENUM_ACCOUNT_TRADE_MODE)AccountInfoInteger(ACCOUNT_TRADE_MODE))))
+      {
+         if(reason=="") reason="DEMO_ONLY";
+         MI_Log("ERROR","INIT_REJECTED",symbol,requested_timeframe,reason);
+         return INIT_PARAMETERS_INCORRECT;
+      }
       m_ready = true;
       MI_Log("INFO", "INIT_OK", m_config.symbol, m_config.timeframe,
-             StringFormat("SIGNAL_ONLY_NO_TRADING strategy=%s fast=%d slow=%d atr=%d",
-                          MI_STRATEGY_VERSION, fast_period, slow_period, atr_period));
+             StringFormat("mode=%s strategy=%s fast=%d slow=%d atr=%d",
+                          (demo_execution?"DEMO_OR_TESTER":"SIGNAL_ONLY_NO_TRADING"), MI_STRATEGY_VERSION, fast_period, slow_period, atr_period));
       return INIT_SUCCEEDED;
    }
 
@@ -96,7 +114,7 @@ public:
                           signal.id, MI_ActionName(signal.action), signal.reason,
                           (long)signal.bar_time, signal.close_price, signal.fast_ema,
                           signal.slow_ema, signal.atr));
-      // Signals are diagnostic. There is deliberately no order or position API.
+      m_execution.Process(m_config,m_risk,signal);
    }
 
    void Stop(const int reason)
@@ -107,6 +125,7 @@ public:
       m_ready = false;
       m_seen_tick = false;
       m_gate.Reset();
+      m_execution.Reset();
    }
 };
 

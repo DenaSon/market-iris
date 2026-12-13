@@ -4,7 +4,7 @@
 
 MarketIris is a planned modular, scalable, AI-assisted trading platform, starting with MetaTrader 5 and forex. It will evolve incrementally based on reproducible tests, demo trading and measured user feedback.
 
-> Status: MVP-01B adds a signal-only experimental strategy; native CI and market-feed integration must be verified for this revision. No order execution is implemented. No profitability or accuracy claims are made. Trading involves risk; use demo accounts during development.
+> Status: MVP-01C adds opt-in demo/Strategy Tester execution and risk controls; signal-only remains the default. Native CI and broker/tester integration must be verified for this revision. No profitability or accuracy claims are made. Trading involves risk; use demo accounts during development.
 
 ## Architecture
 
@@ -48,6 +48,7 @@ Python, Django, BaaS, ONNX, dedicated model training, GPU hosting and microservi
 - [MVP-01 specification](docs/MVP-01.md)
 - [MVP-01A installation and smoke tests](docs/MVP-01A.md)
 - [MVP-01B signal engine](docs/MVP-01B.md)
+- [MVP-01C risk and demo execution](docs/MVP-01C.md)
 - [Testing and evaluation](docs/TESTING.md)
 - [Automated verification](docs/CI.md)
 - [Decision log](docs/DECISIONS.md)

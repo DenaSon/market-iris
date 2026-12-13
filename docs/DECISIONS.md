@@ -13,5 +13,6 @@
 | ADR-009 | Pending | Choose software license; public visibility alone is not an open-source license. |
 | ADR-010 | Pending | Select production strategy, instrument, timeframe, broker, account mode and risk parameters. |
 | ADR-011 | Experimental | EMA crossover (9/21) plus simple ATR (14) is a configurable baseline for signal tests, not an approved profitable strategy. |
+| ADR-012 | Experimental | Opt-in demo/tester only; one flat dedicated account, FOK and attached SL/TP, persistent intent fail-closed on uncertainty. Risk defaults are test parameters and not approved production limits. |
 
 Update this log when a decision changes. Proposed items are not approvals. Record rationale and consequences for material architectural changes.

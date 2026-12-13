@@ -8,7 +8,7 @@ Build a minimal Expert Advisor that can generate traceable signals and safely ex
 
 - [MVP-01A](MVP-01A.md): non-trading foundation.
 - [MVP-01B](MVP-01B.md): market data, experimental strategy and signals.
-- MVP-01C: risk and demo execution.
+- [MVP-01C](MVP-01C.md): risk and opt-in demo execution.
 - MVP-01D: integration tests and initial backtest.
 
 ## In scope
