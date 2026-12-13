@@ -3,7 +3,7 @@
 
 #include <MarketIris/Config/Config.mqh>
 
-#define MI_VERSION "0.11"
+#define MI_VERSION "0.12"
 
 void MI_Log(const string level, const string event_name,
             const string symbol, const ENUM_TIMEFRAMES timeframe,

@@ -108,6 +108,66 @@ void MI_TestSignals(int &failures)
    MI_Expect(!gate.ShouldEvaluate(160) && gate.ShouldEvaluate(220), "restart_does_not_replay_latest", failures);
 }
 
+void MI_TestRisk(int &failures)
+{
+   SMIRiskConfig risk;
+   string reason;
+   bool ok=MI_LoadRiskConfig(risk,reason);
+   MI_Expect(ok && !risk.demo_execution,"default_signal_only",failures);
+   MI_Expect(!MI_ExecutionAllowed(false,true,ACCOUNT_TRADE_MODE_DEMO),"disabled_even_in_tester",failures);
+   MI_Expect(!MI_ExecutionAllowed(true,false,ACCOUNT_TRADE_MODE_REAL),"real_account_blocked",failures);
+   MI_Expect(!MI_ExecutionAllowed(true,false,ACCOUNT_TRADE_MODE_CONTEST),"contest_account_blocked",failures);
+   MI_Expect(MI_ExecutionAllowed(true,false,ACCOUNT_TRADE_MODE_DEMO),"demo_allowed",failures);
+   MI_Expect(MI_ExecutionAllowed(true,true,ACCOUNT_TRADE_MODE_REAL),"simulation_allowed",failures);
+   MI_Expect(!MI_LoadRiskConfig(risk,reason,true,1.1),"risk_hard_cap",failures);
+   MI_Expect(!MI_LoadRiskConfig(risk,reason,true,0.5,0.2),"daily_below_trade_risk",failures);
+   MI_Expect(!MI_LoadRiskConfig(risk,reason,true,0.5,3.1),"daily_hard_cap",failures);
+   MI_Expect(!MI_LoadRiskConfig(risk,reason,true,0.5,2.0,1.1),"lot_hard_cap",failures);
+   MI_Expect(!MI_LoadRiskConfig(risk,reason,true,0.5,2.0,0.1,0.5),"stop_multiplier_invalid",failures);
+   MI_Expect(MI_LoadRiskConfig(risk,reason),"restore_risk_defaults",failures);
+   MI_Expect(MathAbs(MI_RiskBudget(1000,0,risk)-5)<1e-8,"trade_risk_budget",failures);
+   MI_Expect(MathAbs(MI_RiskBudget(1000,18,risk)-2)<1e-8,"remaining_daily_budget",failures);
+   MI_Expect(MI_RiskBudget(1000,20,risk)==0,"daily_limit_blocks",failures);
+   MI_Expect(MI_RiskBudget(0,0,risk)==0 && MI_RiskBudget(1000,-1,risk)==0,"invalid_equity_or_loss",failures);
+   MI_Expect(MI_FloorVolume(0.009,0.01,1,0.01)==0,"reject_below_minimum",failures);
+   MI_Expect(MathAbs(MI_FloorVolume(0.039,0.01,1,0.01)-0.03)<1e-8,"round_volume_down",failures);
+   MI_Expect(MathAbs(MI_FloorVolume(2,0.01,0.1,0.01)-0.1)<1e-8,"cap_volume",failures);
+   MI_Expect(MI_FloorVolume(1,0.01,0.1,0)==0,"reject_invalid_step",failures);
+   MI_Expect(MathAbs(MI_FloorVolume(0.08,0.03,1,0.02)-0.07)<1e-8,"minimum_anchored_grid",failures);
+   MI_Expect(MI_IsFreshSignal(100,160,161,60,30),"fresh_signal",failures);
+   MI_Expect(!MI_IsFreshSignal(100,160,191,60,30),"expired_signal",failures);
+   MI_Expect(!MI_IsFreshSignal(100,220,221,60,30),"gap_signal_rejected",failures);
+   MI_Expect(!MI_IsFreshSignal(100,160,159,60,30),"future_bar_rejected",failures);
+
+   double entry,sl,tp;
+   ok=MI_BuildStops(MI_SIGNAL_BUY,99.9,100.0,1.0,0.1,1,0.2,risk,entry,sl,tp);
+   MI_Expect(ok && MathAbs(entry-100)<1e-8 && MathAbs(sl-98)<0.11 &&
+             tp>=104.0 && sl<99.9,"buy_protective_stops",failures);
+   ok=MI_BuildStops(MI_SIGNAL_SELL,100.0,100.1,1.0,0.1,1,0.2,risk,entry,sl,tp);
+   MI_Expect(ok && MathAbs(entry-100)<1e-8 && MathAbs(sl-102)<0.11 &&
+             tp<=96.0 && sl>100.1,"sell_protective_stops",failures);
+   MI_Expect(!MI_BuildStops(MI_SIGNAL_BUY,99,100,0.1,0.1,1,0.2,risk,entry,sl,tp),
+             "spread_crosses_stop",failures);
+   MI_Expect(!MI_BuildStops(MI_SIGNAL_BUY,99.9,100,1,0.1,1,3.0,risk,entry,sl,tp),
+             "broker_minimum_stop_distance",failures);
+   MI_Expect(!MI_BuildStops(MI_SIGNAL_NONE,99.9,100,1,0.1,1,0.2,risk,entry,sl,tp),
+             "no_action_no_stops",failures);
+
+   CMIIntentLedger ledger;
+   MI_Expect(ledger.Open(true,0,reason) && ledger.Eligible(100,reason),"tester_ledger_open",failures);
+   MI_Expect(ledger.Begin(100,reason),"record_pending_before_send",failures);
+   ledger.Close();
+   MI_Expect(ledger.Open(true,0,reason) && !ledger.Eligible(160,reason) &&
+             reason=="UNRESOLVED_TRADE_INTENT","unresolved_blocks_new_signal",failures);
+   MI_Expect(ledger.Confirm(),"confirm_intent",failures);
+   MI_Expect(!ledger.Eligible(100,reason) && reason=="DUPLICATE_OR_OLD_TRADE_INTENT",
+             "confirmed_intent_not_repeated",failures);
+   MI_Expect(ledger.Eligible(160,reason),"new_intent_eligible",failures);
+   ledger.Reset();
+   MI_Expect(ledger.Open(true,0,reason) && ledger.Eligible(100,reason),"isolated_tester_reset",failures);
+   ledger.Close();
+}
+
 void OnStart()
 {
    int failures = 0;
@@ -150,8 +210,9 @@ void OnStart()
    app.Stop(0);
 
    MI_TestSignals(failures);
+   MI_TestRisk(failures);
 
-   string summary = StringFormat("SUMMARY total=31 failed=%d", failures);
+   string summary = StringFormat("SUMMARY total=68 failed=%d", failures);
    Print("[MarketIrisTest] ", summary);
    int handle = FileOpen("marketiris-test-result.txt", FILE_WRITE | FILE_TXT | FILE_ANSI);
    if(handle == INVALID_HANDLE)

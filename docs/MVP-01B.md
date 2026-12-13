@@ -1,6 +1,6 @@
 # MVP-01B — closed-bar signal engine
 
-This phase adds market data, deterministic indicators, an isolated EMA crossover strategy, typed decisions and a bar gate. It is signal-only: no orders, position changes, risk sizing, AI or remote calls.
+Historical scope at MVP-01B: this phase adds market data, deterministic indicators, an isolated EMA crossover strategy, typed decisions and a bar gate. It is signal-only: no orders, position changes, risk sizing, AI or remote calls.
 
 ## Experimental settings
 
@@ -23,4 +23,4 @@ For an integration smoke test, follow the [installation guide](MVP-01A.md), atta
 
 ## Next
 
-MVP-01C will define independent risk limits and demo-only execution. Final strategy and actual risk parameters remain subject to review.
+[MVP-01C](MVP-01C.md) adds independent risk limits and demo-only execution. Final strategy and actual risk parameters remain subject to review.
