@@ -18,3 +18,7 @@ Run 12 showed unconfirmed authorization on the generic installer. Run 13 install
 - [Installation](https://www.metatrader5.com/en/terminal/help/start_advanced/installation)
 - [Terminal command-line startup](https://www.metatrader5.com/en/terminal/help/start_advanced/start)
 - [MVP-01D](MVP-01D.md)
+
+## Broker probe progress (run 14 follow-up)
+
+Run 14 passed all 68 native assertions. The LiteFinance journal confirmed authorization, account synchronization, 380 symbols and investor-only access; the broker probe was loaded, but did not complete before its 150-second host watchdog. The revised probe persists START, AUTHORIZED, SYMBOL_SELECTED, COPY_BEGIN and COPY_RETURN checkpoints before and after potentially blocking calls. It uses a separate 60-second authorization budget, at most three history requests and a 360-second host watchdog with heartbeats. The terminal is explicitly closed after writing the final result. Both native and host checks require date coverage (not just a bar count). The progress artifact is retained even on failure. Actual historical completion remains unverified. Reference: https://www.mql5.com/en/docs/series/copyrates .

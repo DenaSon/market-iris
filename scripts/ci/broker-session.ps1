@@ -12,7 +12,8 @@ if($secret -match '[\r\n]' -or $Demo.Login -notmatch '^[0-9]+$' -or $Demo.Server
 }
 $ini=Join-Path $Portable 'broker-probe.ini'
 $marker=Join-Path $Portable 'MQL5/Files/marketiris-broker-probe.txt'
-Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+$progress=Join-Path $Portable 'MQL5/Files/marketiris-broker-progress.txt'
+Remove-Item -LiteralPath $marker,$progress -Force -ErrorAction SilentlyContinue
 # The account-specific installer provides broker discovery metadata.
 # Use the known script-startup mechanism without the /login override.
 @"
@@ -37,13 +38,34 @@ $journal=Join-Path $Reports 'broker-journal.log'
 try{
     Write-Host 'BROKER PROBE START (read-only demo)'
     $process=Start-Process -FilePath (Join-Path $Portable 'terminal64.exe') -WorkingDirectory $Portable -ArgumentList @('/portable',('/config:"{0}"' -f $ini)) -PassThru
-    if(-not $process.WaitForExit(150000)){
-        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-        throw 'BROKER_PROBE_TIMEOUT'
+    $watch=[Diagnostics.Stopwatch]::StartNew()
+    $lastProgress=''
+    $lastHeartbeat=-30
+    while(-not $process.WaitForExit(2000)){
+        if(Test-Path -LiteralPath $progress){
+            $latest=Get-Content -LiteralPath $progress -Tail 1 -ErrorAction SilentlyContinue
+            if($latest -and $latest -ne $lastProgress){
+                Write-Host "BROKER PROGRESS $latest"
+                $lastProgress=$latest
+            }
+        }
+        if($watch.Elapsed.TotalSeconds-$lastHeartbeat -ge 30){
+            Write-Host "BROKER HEARTBEAT elapsed=$([int]$watch.Elapsed.TotalSeconds)s"
+            $lastHeartbeat=$watch.Elapsed.TotalSeconds
+        }
+        if($watch.Elapsed.TotalSeconds -ge 360){
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            throw "BROKER_PROBE_TIMEOUT: last progress=$lastProgress"
+        }
     }
     Write-Host "BROKER PROCESS EXIT code=$($process.ExitCode)"
 }finally{
     Remove-Item -LiteralPath $ini -Force -ErrorAction SilentlyContinue
+    if(Test-Path -LiteralPath $progress){
+        Copy-Item -LiteralPath $progress -Destination $Reports
+        Get-Content -LiteralPath $progress | ForEach-Object {Write-Host "BROKER TRACE $_"}
+    }
+    if(Test-Path -LiteralPath $marker){Copy-Item -LiteralPath $marker -Destination $Reports -Force}
     # Always collect startup/network journal, including missing-marker failures.
     foreach($folder in @('Logs','MQL5/Logs')){
         $path=Join-Path $Portable $folder
@@ -66,11 +88,20 @@ foreach($line in (Get-Content -LiteralPath $marker)){
     $parts=$line -split '=',2
     if($parts.Count -eq 2){$probe[$parts[0]]=$parts[1]}
 }
-foreach($key in @('account_configured','connected','demo_mode','account_server','symbol_selected','series_synchronized','history_ready','history_bars','common_path','data_path')){
+foreach($key in @('account_configured','connected','demo_mode','account_server','symbol_selected','series_synchronized','history_ready','history_bars','history_first','history_last','history_error','common_path','data_path')){
     if(-not $probe.ContainsKey($key)){throw "Broker probe missing $key"}
 }
-Write-Host "BROKER PROBE connected=$($probe.connected) demo=$($probe.demo_mode) history_bars=$($probe.history_bars)"
+Write-Host "BROKER PROBE connected=$($probe.connected) demo=$($probe.demo_mode) history_bars=$($probe.history_bars) first=$($probe.history_first) last=$($probe.history_last) error=$($probe.history_error)"
 if($probe.connected -ne '1' -or $probe.account_configured -ne '1' -or $probe.demo_mode -ne '1' -or $probe.account_server -ne $Demo.Server){throw 'BROKER_AUTHORIZATION_NOT_CONFIRMED'}
 if($probe.symbol_selected -ne '1' -or $probe.series_synchronized -ne '1' -or $probe.history_ready -ne '1'){throw 'BROKER_HISTORY_NOT_READY'}
+$start=[DateTimeOffset]::Parse('2025-01-06T00:00:00Z').ToUnixTimeSeconds()
+$end=[DateTimeOffset]::Parse('2025-02-01T00:00:00Z').ToUnixTimeSeconds()
+$first=[long]$probe.history_first
+$last=[long]$probe.history_last
+if([int]$probe.history_bars -le 1000 -or $first -lt $start -or $first -gt ($start+86400) -or
+   $last -lt ($end-172800) -or $last -ge $end -or $last -le $first){
+    throw 'BROKER_HISTORY_COVERAGE_INCOMPLETE'
+}
+if($process.ExitCode -ne 0){throw "BROKER_PROCESS_EXIT_NONZERO: $($process.ExitCode)"}
 Write-Host 'BROKER CONNECTION PASS'
 return $probe
