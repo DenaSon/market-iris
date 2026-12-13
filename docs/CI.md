@@ -24,4 +24,4 @@ The verification job now also invokes `scripts/ci/backtest-mql5.ps1` after the n
 
 ### Demo history source
 
-MVP-01D uses a disposable LiteFinance demo investor account for read-only access. Set `MT5_INVESTOR_PASSWORD` in the repository Actions secrets. The login and server are in `scripts/ci/demo-account.psd1`. Native test startup waits for authorization and verifies demo mode/server before running the historical matrix. Credentials are excluded from published INI artifacts. The initial authenticated hosted run remains to be verified.
+MVP-01D uses a disposable LiteFinance demo investor account for read-only access. Set `MT5_PASSWORD` in the repository Actions secrets. The login and server are in `scripts/ci/demo-account.psd1`. Native test startup waits for authorization and verifies demo mode/server before running the historical matrix. Credentials are excluded from published INI artifacts. The initial authenticated hosted run remains to be verified.

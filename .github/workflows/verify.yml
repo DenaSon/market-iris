@@ -40,7 +40,7 @@ jobs:
       - name: Install MetaTrader, compile, test and backtest
         shell: pwsh
         env:
-          MT5_INVESTOR_PASSWORD: ${{ secrets.MT5_INVESTOR_PASSWORD }}
+          MT5_INVESTOR_PASSWORD: ${{ secrets.MT5_PASSWORD }}
         run: ./scripts/ci/verify-mql5.ps1
       - name: Upload verification logs
         if: always()

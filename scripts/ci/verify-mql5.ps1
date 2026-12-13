@@ -129,7 +129,7 @@ ShutdownTerminal=1
     }
     Copy-Item -LiteralPath $probePath -Destination $reports
     Write-Host "RUNTIME PROBE account_configured=$($probe.account_configured) connected=$($probe.connected) symbol_selected=$($probe.symbol_selected) series_synchronized=$($probe.series_synchronized)"
-    if (-not $hasCredential) { throw 'BACKTEST_BLOCKED: configure the MT5_INVESTOR_PASSWORD Actions secret; all native assertions passed.' }
+    if (-not $hasCredential) { throw 'BACKTEST_BLOCKED: configure the MT5_PASSWORD Actions secret (investor password); all native assertions passed.' }
     Write-Host "DEMO PROBE mode=$($probe.demo_mode) server=$($probe.account_server)"
     if ($probe.account_configured -ne '1' -or $probe.connected -ne '1' -or
         $probe.demo_mode -ne '1' -or $probe.account_server -ne $demo.Server) {
