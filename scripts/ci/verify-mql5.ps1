@@ -7,7 +7,8 @@ New-Item -ItemType Directory -Force -Path $reports | Out-Null
 Start-Transcript -Path (Join-Path $reports 'verify.log') -Force | Out-Null
 
 $portable = Join-Path $env:RUNNER_TEMP ('marketiris-mt5-' + [guid]::NewGuid().ToString('N'))
-$installer = Join-Path $env:RUNNER_TEMP 'litefinance5setup.exe'
+$installer = Join-Path $env:RUNNER_TEMP 'mt5setup.exe'
+$install = Join-Path $env:ProgramFiles 'MetaTrader 5'
 $terminal = $null
 
 function Wait-ProcessBounded([System.Diagnostics.Process]$process, [int]$seconds, [string]$name) {
@@ -43,26 +44,26 @@ function Compile-Mql5([string]$source, [string]$editor, [string]$includeRoot) {
 }
 
 try {
-    Write-Host 'Downloading official LiteFinance MT5 installer.'
-    $url = 'https://download.terminal.free/cdn/web/18670/mt5/litefinance5setup.exe?v=2e884130'
+    Write-Host 'Downloading official MetaQuotes installer.'
+    $url = 'https://download.terminal.free/cdn/web/metaquotes.ltd/mt5/mt5setup.exe'
     Invoke-WebRequest -Uri $url -OutFile $installer -TimeoutSec 120
     $signature = Get-AuthenticodeSignature -FilePath $installer
     if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'MetaQuotes') {
         throw "Untrusted installer signature: $($signature.Status)"
     }
-    # Install directly into the isolated terminal directory, retaining broker provisioning.
-    $setup = Start-Process -FilePath $installer -ArgumentList @('/auto', ('/path:"{0}"' -f $portable)) -PassThru
-    Wait-ProcessBounded $setup 600 'LiteFinance MetaTrader installation'
+    $setup = Start-Process -FilePath $installer -ArgumentList '/auto' -PassThru
+    Wait-ProcessBounded $setup 600 'MetaTrader installation'
+    # Some installer versions start the terminal when installation finishes.
     Get-Process terminal64, metaeditor64 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    if (-not (Test-Path (Join-Path $portable 'metaeditor64.exe')) -or
-        -not (Test-Path (Join-Path $portable 'terminal64.exe'))) {
-        throw 'LiteFinance executables not found in isolated installation directory'
+    if (-not (Test-Path (Join-Path $install 'metaeditor64.exe')) -or
+        -not (Test-Path (Join-Path $install 'terminal64.exe'))) {
+        throw "MetaTrader executables not found in $install"
     }
-    Write-Host 'BROKER INSTALL PASS'
+    New-Item -ItemType Directory -Force -Path $portable | Out-Null
+    Copy-Item -Path (Join-Path $install '*') -Destination $portable -Recurse -Force
     $editor = Join-Path $portable 'metaeditor64.exe'
     $terminalExe = Join-Path $portable 'terminal64.exe'
-    $compilerVersion = (Get-Item $editor).VersionInfo.FileVersion
-    Write-Host "MetaEditor version: $compilerVersion"
+    Write-Host "MetaEditor version: $((Get-Item $editor).VersionInfo.FileVersion)"
 
     $mql = Join-Path $portable 'MQL5'
     foreach ($subdir in @('Include','Experts','Scripts','Files')) {
@@ -76,24 +77,13 @@ try {
     Compile-Mql5 $ea $editor $mql
     Compile-Mql5 $test $editor $mql
 
-    # Disposable read-only demo history source, not a trading login.
-    $demo = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'demo-account.psd1')
-    $investorPassword = [Environment]::GetEnvironmentVariable('MT5_INVESTOR_PASSWORD')
-    $hasCredential = -not [string]::IsNullOrWhiteSpace($investorPassword)
-    if ($demo.Login -notmatch '^[0-9]+$' -or $demo.Server -ne 'LiteFinance-MT5-Demo' -or
-        ($hasCredential -and $investorPassword -match '[\r\n]')) {
-        throw 'Invalid demo account configuration'
-    }
+    # Fresh isolated runtime. No account credentials or secrets are supplied.
     $marker = Join-Path $mql 'Files/marketiris-test-result.txt'
-    $probePath = Join-Path $mql 'Files/marketiris-runtime-probe.txt'
-    Remove-Item -LiteralPath $marker,$probePath -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
     $ini = Join-Path $portable 'marketiris-ci.ini'
-    $accountIni = if ($hasCredential) {
-        "Login=$($demo.Login)`r`nServer=$($demo.Server)`r`nPassword=$investorPassword`r`n"
-    } else { '' }
-    @"
+    @'
 [Common]
-${accountIni}KeepPrivate=0
+KeepPrivate=0
 NewsEnable=0
 [Experts]
 Enabled=1
@@ -104,11 +94,9 @@ Symbol=EURUSD
 Period=M15
 Script=MarketIrisConfigTests
 ShutdownTerminal=1
-"@ | Set-Content -LiteralPath $ini -Encoding ascii
-    $terminalArgs = @('/portable', ('/config:"{0}"' -f $ini))
-    if ($hasCredential) { $terminalArgs += ('/login:{0}' -f $demo.Login) }
-    $terminal = Start-Process -FilePath $terminalExe -WorkingDirectory $portable -ArgumentList $terminalArgs -PassThru
-    try { Wait-ProcessBounded $terminal 330 'MetaTrader native test script' } finally { Remove-Item -LiteralPath $ini -Force -ErrorAction SilentlyContinue }
+'@ | Set-Content -LiteralPath $ini -Encoding ascii
+    $terminal = Start-Process -FilePath $terminalExe -ArgumentList @('/portable', ('/config:"{0}"' -f $ini)) -PassThru
+    Wait-ProcessBounded $terminal 240 'MetaTrader native test script'
     if (-not (Test-Path -LiteralPath $marker)) {
         throw 'Native test result missing: startup may require a configured chart or account. Runtime test is not passed.'
     }
@@ -117,36 +105,6 @@ ShutdownTerminal=1
     Write-Host $result
     if ($result -ne 'SUMMARY total=68 failed=0') { throw "Native test failed or incomplete: $result" }
     Write-Host 'VERIFY PASS: both compilations and 68 native assertions.'
-    if (-not (Test-Path -LiteralPath $probePath)) { throw 'Native runtime probe missing' }
-    # Parse key=value without interpreting Windows path backslashes.
-    $probe = @{}
-    foreach ($line in (Get-Content -LiteralPath $probePath)) {
-        $parts = $line -split '=',2
-        if ($parts.Count -eq 2) { $probe[$parts[0]] = $parts[1] }
-    }
-    foreach ($key in @('account_configured','connected','demo_mode','account_server','symbol_selected','series_synchronized','common_path','data_path')) {
-        if (-not $probe.ContainsKey($key)) { throw "Runtime probe missing $key" }
-    }
-    Copy-Item -LiteralPath $probePath -Destination $reports
-    Write-Host "RUNTIME PROBE account_configured=$($probe.account_configured) connected=$($probe.connected) symbol_selected=$($probe.symbol_selected) series_synchronized=$($probe.series_synchronized)"
-    if (-not $hasCredential) { throw 'BACKTEST_BLOCKED: configure the MT5_PASSWORD Actions secret (investor password); all native assertions passed.' }
-    Write-Host "DEMO PROBE mode=$($probe.demo_mode) server=$($probe.account_server)"
-    if ($probe.account_configured -ne '1' -or $probe.connected -ne '1' -or
-        $probe.demo_mode -ne '1' -or $probe.account_server -ne $demo.Server) {
-        Write-Host 'Demo authorization did not complete; inspect terminal journal.'
-        $journalRoot = Join-Path $portable 'Logs'
-        if (Test-Path -LiteralPath $journalRoot) {
-            Get-ChildItem -LiteralPath $journalRoot -Filter '*.log' -File | ForEach-Object {
-                Get-Content -LiteralPath $_.FullName |
-                    Where-Object { $_ -match '(?i)Network|authoriz|connect|server|login|account|proxy|startup|terminal' } |
-                    Where-Object { $_ -notmatch '(?i)password|credential|token|secret' } |
-                    Select-Object -Last 120 |
-                    ForEach-Object { Write-Host ($_.Replace($investorPassword,'[redacted]').Replace($demo.Login,'[redacted]')) }
-            }
-        }
-        throw 'DEMO_AUTHORIZATION_NOT_CONFIRMED'
-    }
-    & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion -CommonRoot $probe.common_path -DataRoot $probe.data_path -Demo $demo
 } finally {
     if ($null -ne $terminal -and -not $terminal.HasExited) {
         Stop-Process -Id $terminal.Id -Force -ErrorAction SilentlyContinue

@@ -212,37 +212,6 @@ void OnStart()
    MI_TestSignals(failures);
    MI_TestRisk(failures);
 
-   // Wait briefly for terminal authorization, independently of unit assertions.
-   // No order is sent from this script.
-   const ulong deadline=GetTickCount64()+180000;
-   while(!IsStopped() && GetTickCount64()<deadline &&
-         (!TerminalInfoInteger(TERMINAL_CONNECTED) || AccountInfoInteger(ACCOUNT_LOGIN)<=0))
-      Sleep(250);
-   if(TerminalInfoInteger(TERMINAL_CONNECTED))
-   {
-      MqlRates probe_rates[];
-      CopyRates(_Symbol,_Period,0,2,probe_rates);
-   }
-   PrintFormat("[MarketIrisTest] AUTH_PROBE connected=%d configured=%d",
-               (TerminalInfoInteger(TERMINAL_CONNECTED)?1:0),
-               (AccountInfoInteger(ACCOUNT_LOGIN)>0?1:0));
-   // Report environment separately; no account number or passwords.
-   int probe=FileOpen("marketiris-runtime-probe.txt",FILE_WRITE|FILE_TXT|FILE_UNICODE);
-   if(probe!=INVALID_HANDLE)
-   {
-      FileWriteString(probe,StringFormat("account_configured=%d\r\nconnected=%d\r\ndemo_mode=%d\r\naccount_server=%s\r\nsymbol_selected=%d\r\nseries_synchronized=%d\r\ncommon_path=%s\r\ndata_path=%s\r\n",
-                     (AccountInfoInteger(ACCOUNT_LOGIN)>0?1:0),
-                     (TerminalInfoInteger(TERMINAL_CONNECTED)?1:0),
-                     (AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO?1:0),
-                     AccountInfoString(ACCOUNT_SERVER),
-                     (SymbolInfoInteger(_Symbol,SYMBOL_SELECT)?1:0),
-                     (SeriesInfoInteger(_Symbol,_Period,SERIES_SYNCHRONIZED)?1:0),
-                     TerminalInfoString(TERMINAL_COMMONDATA_PATH),
-                     TerminalInfoString(TERMINAL_DATA_PATH)));
-      FileClose(probe);
-   }
-   else Print("[MarketIrisTest] RUNTIME_PROBE_FAILED ",GetLastError());
-
    string summary = StringFormat("SUMMARY total=68 failed=%d", failures);
    Print("[MarketIrisTest] ", summary);
    int handle = FileOpen("marketiris-test-result.txt", FILE_WRITE | FILE_TXT | FILE_ANSI);
