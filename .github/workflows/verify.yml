@@ -18,16 +18,35 @@ jobs:
   verify:
     name: verify
     runs-on: windows-2022
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Install MetaTrader, compile and run native tests
+      - name: Validate PowerShell syntax
+        shell: pwsh
+        run: |
+          Get-ChildItem scripts/ci -Recurse -File | Where-Object { $_.Extension -in @('.ps1','.psd1') } | ForEach-Object {
+            $tokens = $null
+            $parseErrors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$parseErrors)
+            if ($parseErrors.Count -gt 0) {
+              $parseErrors | ForEach-Object { Write-Host $_.ToString() }
+              throw 'Invalid PowerShell syntax'
+            }
+            Write-Host "SYNTAX PASS $($_.Name)"
+          }
+      - name: Test native journal evidence parser
+        shell: pwsh
+        run: ./scripts/ci/test-broker-journal.ps1
+      - name: Test symbol resolution policy (offline)
+        shell: pwsh
+        run: py -3.12 -B -m unittest discover -s scripts/ci -p test_symbol_resolver.py -v
+      - name: Compile and run 68 native assertions (offline)
         shell: pwsh
         run: ./scripts/ci/verify-mql5.ps1
-      - name: Upload verification logs
+      - name: Upload native verification logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -35,3 +54,76 @@ jobs:
           path: ci-artifacts/
           if-no-files-found: warn
           retention-days: 7
+
+  broker:
+    name: broker
+    runs-on: windows-2022
+    timeout-minutes: 15
+    # Fork pull requests never receive account access. No pull_request_target.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify demo authorization from native terminal journal
+        shell: pwsh
+        env:
+          MT5_INVESTOR_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+        run: ./scripts/ci/verify-broker.ps1 -Mode connection
+      - name: Upload broker diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: broker-diagnostics
+          path: ci-artifacts/connection/
+          if-no-files-found: warn
+          retention-days: 7
+
+  backtest:
+    name: backtest
+    needs: [verify, broker]
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare isolated read-only symbol discovery adapter
+        shell: pwsh
+        run: |
+          py -3.12 -m venv (Join-Path $env:RUNNER_TEMP 'marketiris-discovery')
+          if ($LASTEXITCODE -ne 0) { throw 'Discovery venv creation failed' }
+          $python = Join-Path $env:RUNNER_TEMP 'marketiris-discovery/Scripts/python.exe'
+          & $python -m pip install --disable-pip-version-check --only-binary=:all: -r scripts/ci/requirements-symbol-discovery.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Discovery dependency installation failed' }
+      - name: Reconnect, discover broker symbol and run native historical matrix
+        shell: pwsh
+        env:
+          MT5_INVESTOR_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+        run: ./scripts/ci/verify-broker.ps1 -Mode backtest
+      - name: Upload backtest reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mql5-backtests
+          path: ci-artifacts/backtest/
+          if-no-files-found: warn
+          retention-days: 7
+
+  integration:
+    name: integration
+    needs: [verify, broker, backtest]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require actual success of all stages
+        env:
+          NATIVE_RESULT: ${{ needs.verify.result }}
+          BROKER_RESULT: ${{ needs.broker.result }}
+          BACKTEST_RESULT: ${{ needs.backtest.result }}
+        shell: bash
+        run: |
+          printf 'Native=%s Broker=%s Backtest=%s\n' "$NATIVE_RESULT" "$BROKER_RESULT" "$BACKTEST_RESULT"
+          test "$NATIVE_RESULT" = success && test "$BROKER_RESULT" = success && test "$BACKTEST_RESULT" = success

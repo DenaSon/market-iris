@@ -1,9 +1,10 @@
 // Pre-release version is recorded by MI_VERSION in Logger.mqh.
 // Market distribution metadata is deferred until a release is planned.
-#property description "MarketIris MVP-01C: closed-bar signals and opt-in demo execution."
+#property description "MarketIris MVP-01D: closed-bar signals, demo execution and tester reporting."
 
 #include <MarketIris/Config/Config.mqh>
 #include <MarketIris/Core/Application.mqh>
+#include <MarketIris/Testing/TesterReport.mqh>
 
 input ENUM_TIMEFRAMES InpTimeframe = PERIOD_CURRENT;
 input bool InpLogFirstTick = true;
@@ -20,11 +21,20 @@ input int InpMaxSpreadPoints = 30;
 input int InpDeviationPoints = 10;
 input int InpMaxSignalAgeSeconds = 60;
 input ulong InpMagic = 20260101;
+input string InpBacktestRunId = ""; // Optional local tester-only report identifier.
 
 CMarketIrisApp g_app;
+long g_tester_ticks=0;
+datetime g_first_tick=0;
+datetime g_last_tick=0;
 
 int OnInit()
 {
+   g_tester_ticks=0;
+   g_first_tick=0;
+   g_last_tick=0;
+   if(MQLInfoInteger(MQL_TESTER) && InpBacktestRunId!="" && !MI_ValidRunId(InpBacktestRunId))
+      return INIT_PARAMETERS_INCORRECT;
    return g_app.Start(_Symbol, _Period, InpTimeframe, InpLogFirstTick,
                       InpFastEMA, InpSlowEMA, InpATRPeriod,
                       InpDemoExecution,InpRiskPercent,InpDailyLossPercent,InpMaxLots,
@@ -34,10 +44,26 @@ int OnInit()
 
 void OnTick()
 {
+   if(MQLInfoInteger(MQL_TESTER) && InpBacktestRunId!="")
+   {
+      const datetime now=TimeCurrent();
+      if(g_tester_ticks==0) g_first_tick=now;
+      g_last_tick=now;
+      g_tester_ticks++;
+   }
    g_app.Tick();
 }
 
 void OnDeinit(const int reason)
 {
    g_app.Stop(reason);
+}
+
+double OnTester()
+{
+   return MI_ExportTesterReport(InpBacktestRunId,InpDemoExecution,
+                                InpFastEMA,InpSlowEMA,InpATRPeriod,InpRiskPercent,
+                                InpDailyLossPercent,InpMaxLots,InpStopATR,
+                                InpRewardRatio,InpMaxSpreadPoints,InpDeviationPoints,
+                                InpMaxSignalAgeSeconds,g_tester_ticks,g_first_tick,g_last_tick);
 }

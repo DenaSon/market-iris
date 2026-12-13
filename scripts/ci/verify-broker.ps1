@@ -1,0 +1,89 @@
+param([ValidateSet('connection','backtest')][string]$Mode='connection')
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$reports = Join-Path $root ('ci-artifacts/'+$Mode)
+New-Item -ItemType Directory -Force -Path $reports | Out-Null
+Start-Transcript -Path (Join-Path $reports ('broker-'+$Mode+'.log')) -Force | Out-Null
+
+$portable = Join-Path $env:RUNNER_TEMP ('marketiris-mt5-' + [guid]::NewGuid().ToString('N'))
+$installer = Join-Path $env:RUNNER_TEMP 'litefinance5setup.exe'
+$terminal = $null
+
+function Wait-ProcessBounded([System.Diagnostics.Process]$process, [int]$seconds, [string]$name) {
+    if (-not $process.WaitForExit($seconds * 1000)) {
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        throw "$name timed out after $seconds seconds"
+    }
+}
+
+function Compile-Mql5([string]$source, [string]$editor, [string]$includeRoot) {
+    $log = [IO.Path]::ChangeExtension($source, '.log')
+    $binary = [IO.Path]::ChangeExtension($source, '.ex5')
+    Remove-Item -LiteralPath $log, $binary -Force -ErrorAction SilentlyContinue
+    $args = @('/portable', ('/compile:"{0}"' -f $source), ('/include:"{0}"' -f $includeRoot), '/log')
+    $process = Start-Process -FilePath $editor -ArgumentList $args -PassThru
+    try {
+        Wait-ProcessBounded $process 180 "MetaEditor compilation"
+    } finally {
+        if (Test-Path -LiteralPath $log) {
+            Copy-Item -LiteralPath $log -Destination $reports
+        }
+    }
+    if (-not (Test-Path -LiteralPath $log)) { throw "Missing compilation log: $source" }
+    $output = Get-Content -LiteralPath $log -Raw
+    Write-Host $output
+    if ($output -notmatch '(?im)^\s*.*Result:\s*0 errors,\s*0 warnings\b') {
+        throw "Compilation did not report zero errors and zero warnings: $source"
+    }
+    if (-not (Test-Path -LiteralPath $binary) -or (Get-Item -LiteralPath $binary).Length -le 0) {
+        throw "Missing or empty compiled binary: $source"
+    }
+    Write-Host "COMPILE PASS: $source"
+}
+
+try {
+    Write-Host 'Downloading official LiteFinance MT5 installer.'
+    $url = 'https://download.terminal.free/cdn/web/18670/mt5/litefinance5setup.exe?v=2e884130'
+    Invoke-WebRequest -Uri $url -OutFile $installer -TimeoutSec 120
+    $signature = Get-AuthenticodeSignature -FilePath $installer
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'MetaQuotes') {
+        throw "Untrusted installer signature: $($signature.Status)"
+    }
+    # Install directly into the isolated terminal directory, retaining broker provisioning.
+    $setup = Start-Process -FilePath $installer -ArgumentList @('/auto', ('/path:"{0}"' -f $portable)) -PassThru
+    Wait-ProcessBounded $setup 600 'LiteFinance MetaTrader installation'
+    Get-Process terminal64, metaeditor64 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    if (-not (Test-Path (Join-Path $portable 'metaeditor64.exe')) -or
+        -not (Test-Path (Join-Path $portable 'terminal64.exe'))) {
+        throw 'LiteFinance executables not found in isolated installation directory'
+    }
+    Write-Host 'BROKER INSTALL PASS'
+    $editor = Join-Path $portable 'metaeditor64.exe'
+    $terminalExe = Join-Path $portable 'terminal64.exe'
+    $compilerVersion = (Get-Item $editor).VersionInfo.FileVersion
+    Write-Host "MetaEditor version: $compilerVersion"
+
+    if($Mode -eq 'backtest'){
+        $mql = Join-Path $portable 'MQL5'
+        foreach($subdir in @('Include','Experts','Files')){
+            New-Item -ItemType Directory -Force -Path (Join-Path $mql $subdir) | Out-Null
+        }
+        Copy-Item -Path (Join-Path $root 'mql5/Include/MarketIris') -Destination (Join-Path $mql 'Include') -Recurse -Force
+        $ea=Join-Path $mql 'Experts/MarketIris.mq5'
+        Copy-Item (Join-Path $root 'mql5/Experts/MarketIris.mq5') $ea
+        Compile-Mql5 $ea $editor $mql
+    }
+    $demo=Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'demo-account.psd1')
+    $discoveryPython=if($Mode -eq 'backtest'){Join-Path $env:RUNNER_TEMP 'marketiris-discovery/Scripts/python.exe'}else{''}
+    if($discoveryPython -and -not (Test-Path -LiteralPath $discoveryPython)){throw 'SYMBOL_DISCOVERY_ENVIRONMENT_MISSING'}
+    $probe=& (Join-Path $PSScriptRoot 'broker-session.ps1') -Portable $portable -Reports $reports -Demo $demo -DiscoveryPython $discoveryPython
+    if($Mode -eq 'backtest'){
+        & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion -CommonRoot $probe.common_path -DataRoot $probe.data_path -Demo $demo -Symbol $probe.symbol
+    }
+} finally {
+    # GitHub-hosted ephemeral runner; never publish account config or terminal data.
+    Get-Process terminal64, metaeditor64 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Stop-Transcript | Out-Null
+}

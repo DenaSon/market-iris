@@ -19,4 +19,4 @@ Record the exact historical input available at decision time and the structured 
 
 ## CI
 
-See [automated verification](CI.md) for the Windows runner/MetaEditor pipeline. Validate the first hosted run before declaring automated MQL5 compilation and native execution supported. Keep tester logs and reports as artifacts where practical. Do not mark an unexecuted test as passed.
+See [automated verification](CI.md) for the Windows runner/MetaEditor pipeline. Native compilation and assertions have passed in prior phases. See [MVP-01D](MVP-01D.md) for the initial historical integration matrix; each new run must prove its own success. Keep tester logs and reports as artifacts where practical. Do not mark an unexecuted test as passed.

@@ -1,19 +1,20 @@
-# Automated verification — MVP-01A-CI
+# Automated verification
 
-The `MarketIris CI / verify` job uses an ephemeral GitHub-hosted Windows 2022 runner. It downloads the official MetaQuotes installer, verifies its Authenticode signature, installs using the documented `/auto` flag, copies the installed terminal to a writable isolated directory and compiles both MQ5 programs using MetaEditor's command-line interface.
+- `verify`: signed generic MetaQuotes installer, PowerShell syntax checks, 10 deterministic journal parser cases, clean native compilation and all 68 native assertions. No account credentials.
+- `broker`: signed LiteFinance installer; verifies fresh native Network journal records for the exact configured login and demo server, account synchronization, and investor-only access. No MQL5 script or historical download in this job. Clears preexisting journal files in the disposable installation, requires three consecutive successful polls, and fails on timeout or premature terminal exit.
+- `backtest`: starts only when verify and broker succeed. A fresh hosted runner repeats authorization, compiles the EA, and runs all three local Strategy Tester scenarios. Actual historical coverage, native CSV, HTML and execution outcomes are mandatory. The shared FILE_COMMON path follows the documented Windows location, not the broker probe script.
+- `integration`: requires actual success of all three jobs. A skipped job is not success.
 
-The job requires a fresh EX5 and a compiler log showing zero errors and warnings for each source. It then starts the terminal with a configuration file that invokes the native assertion script. The script writes a fresh result file. The job fails on timeout, missing files, nonzero failures or any unexpected summary. It never substitutes static checks or mocked results for native execution.
+Use the existing MT5_PASSWORD secret (investor password only). Jobs upload separate redacted reports; never upload the terminal account cache or configuration containing the password. Fork PRs do not get secrets. Require verify and integration in branch protection before relying on auto-merge; this change does not modify repository settings.
 
-EURUSD/M15 is a diagnostic startup chart only, not a chosen trading strategy. No login, broker password, API key, DLL access or live-trading permission is supplied. A first-run account dialog or unavailable chart can prevent headless startup. The initial workflow succeeded on [run 2](https://github.com/DenaSon/market-iris/actions/runs/49163919091); subsequent runs still require actual success. The native script tests are not a Strategy Tester backtest or demo-broker integration test.
+## Diagnostic history
 
-Logs are attached even on failure. The installer follows the current vendor release (not a pinned MT5 build); the compiler version is logged. Review vendor license terms before wider automation or distribution; no vendor executable is committed or redistributed.
+Runs 14 and 15 confirmed authorization, account synchronization and investor mode, but the broker probe script did not complete. Run 15 logged script initialization failure before its first checkpoint. The intermediary script is removed. Native journal evidence establishes connectivity only; historical access is established exclusively by actual Strategy Tester output. No change to strategy, risk checks or historical acceptance criteria. The first successful historical matrix is still pending.
 
-## Required check and auto-merge
+References: [platform startup](https://www.metatrader5.com/en/terminal/help/start_advanced/start), [shared terminal data path](https://www.mql5.com/en/docs/check/terminalinfostring), [MVP-01D](MVP-01D.md).
 
-Once the first run validates the setup, repository administrators should enable a ruleset or branch protection for `master`, require pull requests and the `verify` status check, and optionally enable repository auto-merge. These are repository settings, not enforced by the workflow itself. Keep auto-merge off until the gate is confirmed. Never merge merely because the workflow is missing or skipped.
+## Broker symbol discovery
 
-## Vendor references
+Run 16 passed native and broker jobs, but Strategy Tester rejected the literal EURUSD symbol. Before launching the historical matrix, the backtest job now uses MetaQuotes' official Python IPC package in a pinned, isolated CI-only Python 3.12 virtual environment. This is a read-only test adapter, not a new runtime or trading architecture. It attaches to the authenticated portable terminal, verifies exact demo login/server and investor mode, enumerates broker symbols and matches EUR/USD by currency metadata and full FX trading eligibility. It selects a unique exact canonical name first, otherwise a unique eligible alias; ambiguous or missing matches fail with a catalog. Set SymbolOverride in demo-account.psd1 only to an exact eligible catalog name if needed. The resolved name is selected in Market Watch and passed to every tester case; all native evidence must match it. Real history, reports and trade acceptance criteria remain unchanged. Symbol resolution has 13 offline tests. The broker job still uses the proven journal-only flow. The first IPC discovery and historical matrix have not yet passed on hosted Windows.
 
-- [Installation](https://www.metatrader5.com/en/terminal/help/start_advanced/installation)
-- [MetaEditor command-line compilation](https://www.metatrader5.com/en/metaeditor/help/beginning/integration_ide)
-- [Terminal command-line startup](https://www.metatrader5.com/en/terminal/help/start_advanced/start)
+Reference: https://www.mql5.com/en/docs/python_metatrader5/mt5symbolsget_py
