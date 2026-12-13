@@ -25,3 +25,7 @@ The verification job now also invokes `scripts/ci/backtest-mql5.ps1` after the n
 ### Demo history source
 
 MVP-01D uses a disposable LiteFinance demo investor account for read-only access. Set `MT5_PASSWORD` in the repository Actions secrets. The login and server are in `scripts/ci/demo-account.psd1`. Native test startup waits for authorization and verifies demo mode/server before running the historical matrix. Credentials are excluded from published INI artifacts. The initial authenticated hosted run remains to be verified.
+
+### Broker-specific installer
+
+Run 12 passed syntax, both compilations and 68 assertions, but the generic MetaQuotes terminal had no confirmed broker connection. CI now uses the official [LiteFinance Windows MT5 distribution](https://www.litefinance.org/downloads/mt5/), installs directly into the isolated folder using documented /auto and /path flags, and adds explicit /login with the existing configuration. The auth probe allows up to 180 seconds and retains relevant network journal lines. Missing broker provisioning is a hypothesis, not a confirmed root cause. The account connection and three historical runs must still pass; no fallback to simulated success or relaxed checks.

@@ -7,8 +7,7 @@ New-Item -ItemType Directory -Force -Path $reports | Out-Null
 Start-Transcript -Path (Join-Path $reports 'verify.log') -Force | Out-Null
 
 $portable = Join-Path $env:RUNNER_TEMP ('marketiris-mt5-' + [guid]::NewGuid().ToString('N'))
-$installer = Join-Path $env:RUNNER_TEMP 'mt5setup.exe'
-$install = Join-Path $env:ProgramFiles 'MetaTrader 5'
+$installer = Join-Path $env:RUNNER_TEMP 'litefinance5setup.exe'
 $terminal = $null
 
 function Wait-ProcessBounded([System.Diagnostics.Process]$process, [int]$seconds, [string]$name) {
@@ -44,23 +43,22 @@ function Compile-Mql5([string]$source, [string]$editor, [string]$includeRoot) {
 }
 
 try {
-    Write-Host 'Downloading official MetaQuotes installer.'
-    $url = 'https://download.terminal.free/cdn/web/metaquotes.ltd/mt5/mt5setup.exe'
+    Write-Host 'Downloading official LiteFinance MT5 installer.'
+    $url = 'https://download.terminal.free/cdn/web/18670/mt5/litefinance5setup.exe?v=2e884130'
     Invoke-WebRequest -Uri $url -OutFile $installer -TimeoutSec 120
     $signature = Get-AuthenticodeSignature -FilePath $installer
     if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'MetaQuotes') {
         throw "Untrusted installer signature: $($signature.Status)"
     }
-    $setup = Start-Process -FilePath $installer -ArgumentList '/auto' -PassThru
-    Wait-ProcessBounded $setup 600 'MetaTrader installation'
-    # Some installer versions start the terminal when installation finishes.
+    # Install directly into the isolated terminal directory, retaining broker provisioning.
+    $setup = Start-Process -FilePath $installer -ArgumentList @('/auto', ('/path:"{0}"' -f $portable)) -PassThru
+    Wait-ProcessBounded $setup 600 'LiteFinance MetaTrader installation'
     Get-Process terminal64, metaeditor64 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    if (-not (Test-Path (Join-Path $install 'metaeditor64.exe')) -or
-        -not (Test-Path (Join-Path $install 'terminal64.exe'))) {
-        throw "MetaTrader executables not found in $install"
+    if (-not (Test-Path (Join-Path $portable 'metaeditor64.exe')) -or
+        -not (Test-Path (Join-Path $portable 'terminal64.exe'))) {
+        throw 'LiteFinance executables not found in isolated installation directory'
     }
-    New-Item -ItemType Directory -Force -Path $portable | Out-Null
-    Copy-Item -Path (Join-Path $install '*') -Destination $portable -Recurse -Force
+    Write-Host 'BROKER INSTALL PASS'
     $editor = Join-Path $portable 'metaeditor64.exe'
     $terminalExe = Join-Path $portable 'terminal64.exe'
     $compilerVersion = (Get-Item $editor).VersionInfo.FileVersion
@@ -107,8 +105,10 @@ Period=M15
 Script=MarketIrisConfigTests
 ShutdownTerminal=1
 "@ | Set-Content -LiteralPath $ini -Encoding ascii
-    $terminal = Start-Process -FilePath $terminalExe -ArgumentList @('/portable', ('/config:"{0}"' -f $ini)) -PassThru
-    try { Wait-ProcessBounded $terminal 240 'MetaTrader native test script' } finally { Remove-Item -LiteralPath $ini -Force -ErrorAction SilentlyContinue }
+    $terminalArgs = @('/portable', ('/config:"{0}"' -f $ini))
+    if ($hasCredential) { $terminalArgs += ('/login:{0}' -f $demo.Login) }
+    $terminal = Start-Process -FilePath $terminalExe -WorkingDirectory $portable -ArgumentList $terminalArgs -PassThru
+    try { Wait-ProcessBounded $terminal 330 'MetaTrader native test script' } finally { Remove-Item -LiteralPath $ini -Force -ErrorAction SilentlyContinue }
     if (-not (Test-Path -LiteralPath $marker)) {
         throw 'Native test result missing: startup may require a configured chart or account. Runtime test is not passed.'
     }
@@ -137,8 +137,10 @@ ShutdownTerminal=1
         $journalRoot = Join-Path $portable 'Logs'
         if (Test-Path -LiteralPath $journalRoot) {
             Get-ChildItem -LiteralPath $journalRoot -Filter '*.log' -File | ForEach-Object {
-                Get-Content -LiteralPath $_.FullName -Tail 100 |
+                Get-Content -LiteralPath $_.FullName |
+                    Where-Object { $_ -match '(?i)Network|authoriz|connect|server|login|account|proxy|startup|terminal' } |
                     Where-Object { $_ -notmatch '(?i)password|credential|token|secret' } |
+                    Select-Object -Last 120 |
                     ForEach-Object { Write-Host ($_.Replace($investorPassword,'[redacted]').Replace($demo.Login,'[redacted]')) }
             }
         }

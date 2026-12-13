@@ -214,7 +214,7 @@ void OnStart()
 
    // Wait briefly for terminal authorization, independently of unit assertions.
    // No order is sent from this script.
-   const ulong deadline=GetTickCount64()+60000;
+   const ulong deadline=GetTickCount64()+180000;
    while(!IsStopped() && GetTickCount64()<deadline &&
          (!TerminalInfoInteger(TERMINAL_CONNECTED) || AccountInfoInteger(ACCOUNT_LOGIN)<=0))
       Sleep(250);
@@ -223,6 +223,9 @@ void OnStart()
       MqlRates probe_rates[];
       CopyRates(_Symbol,_Period,0,2,probe_rates);
    }
+   PrintFormat("[MarketIrisTest] AUTH_PROBE connected=%d configured=%d",
+               (TerminalInfoInteger(TERMINAL_CONNECTED)?1:0),
+               (AccountInfoInteger(ACCOUNT_LOGIN)>0?1:0));
    // Report environment separately; no account number or passwords.
    int probe=FileOpen("marketiris-runtime-probe.txt",FILE_WRITE|FILE_TXT|FILE_UNICODE);
    if(probe!=INVALID_HANDLE)

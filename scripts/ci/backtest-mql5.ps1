@@ -106,7 +106,7 @@ ShutdownTerminal=1
         Set-Content -LiteralPath (Join-Path $caseDir "marketiris-$name.ini") -Encoding ascii
     Remove-Item -LiteralPath $report,$marker -Force -ErrorAction SilentlyContinue
     Write-Host "BACKTEST START $name run=$id"
-    $process=Start-Process -FilePath $terminalExe -WorkingDirectory $Portable -ArgumentList @('/portable',('/config:"{0}"' -f $ini)) -PassThru
+    $process=Start-Process -FilePath $terminalExe -WorkingDirectory $Portable -ArgumentList @('/portable',('/config:"{0}"' -f $ini),('/login:{0}' -f $Demo.Login)) -PassThru
     try {
         if(-not $process.WaitForExit(480000)) {
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
