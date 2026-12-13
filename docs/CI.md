@@ -21,3 +21,7 @@ Once the first run validates the setup, repository administrators should enable 
 ## Historical integration
 
 The verification job now also invokes `scripts/ci/backtest-mql5.ps1` after the native assertion script. See [MVP-01D](MVP-01D.md) for the scenario matrix and strict evidence checks. Native tester results and summary files are included in the verification artifact.
+
+### Demo history source
+
+MVP-01D uses a disposable LiteFinance demo investor account for read-only access. Set `MT5_INVESTOR_PASSWORD` in the repository Actions secrets. The login and server are in `scripts/ci/demo-account.psd1`. Native test startup waits for authorization and verifies demo mode/server before running the historical matrix. Credentials are excluded from published INI artifacts. The initial authenticated hosted run remains to be verified.

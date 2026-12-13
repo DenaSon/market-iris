@@ -2,7 +2,7 @@
 
 ## Automated first increment
 
-The existing Windows CI still requires clean MQL5 compilation and all 68 native assertions. It additionally runs the actual MarketIris EA in the local MT5 Strategy Tester three times, using the official command-line configuration. No live trading or account credentials are supplied. Local agents only; no cloud or remote agents.
+The existing Windows CI still requires clean MQL5 compilation and all 68 native assertions. It additionally runs the actual MarketIris EA in the local MT5 Strategy Tester three times, using the official command-line configuration. No live trading is allowed. A disposable LiteFinance MT5 demo investor login provides historical data. Local agents only; no cloud or remote agents.
 
 | Scenario | EMA | Execution |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ Common experimental fixture: EURUSD, M15, January 6 to February 1, 2025 (exclusi
 
 ## Reports
 
-The tester-only OnTester handler exports native statistics with a unique run ID. The harness verifies loaded inputs and date coverage, preserves native HTML, input set, ini file, CSV statistics, diagnostic excerpts, and generates summary JSON/CSV/Markdown plus a GitHub job summary. Includes net and gross P/L, trade count, win rate, expectancy, profit factor, maximum relative equity drawdown and maximum monetary equity drawdown. Undefined ratios are null/N/A. Separate drawdown statistics need not occur at the same instant.
+The tester-only OnTester handler exports native statistics with a unique run ID. The harness verifies loaded inputs and date coverage, preserves native HTML, input set, redacted ini file, CSV statistics, diagnostic excerpts, and generates summary JSON/CSV/Markdown plus a GitHub job summary. Includes net and gross P/L, trade count, win rate, expectancy, profit factor, maximum relative equity drawdown and maximum monetary equity drawdown. Undefined ratios are null/N/A. Separate drawdown statistics need not occur at the same instant.
 
 Actual broker commissions, swaps, spread, history quality and forced end-of-test liquidation must be reviewed in the native report. The generated-tick model and no-delay fills are approximations; no pinned vendor data snapshot yet. No optimization, no walk-forward selection, no guaranteed profitability.
 
@@ -29,4 +29,4 @@ References: [MT5 command-line tester configuration](https://www.metatrader5.com/
 
 ## Diagnosing headless startup
 
-CI run 8 compiled both sources and passed 68 assertions, but the control tester exited without either result file. The diagnostic artifact showed that the startup INI was loaded, not that the tester completed. The revised runtime probe records account presence, connectivity, synchronization and actual terminal paths (no login or password), and publishes redacted tester journal lines and separate CSV/HTML existence checks. An unconfigured account is a possible startup blocker; a dedicated demo account or trusted Windows runner may be required. Do not add credentials to public pull requests or weaken the evidence gate.
+CI run 8 compiled both sources and passed 68 assertions, but the control tester exited without either result file. The diagnostic artifact showed that the startup INI was loaded, not that the tester completed. The revised runtime probe records account presence, connectivity, synchronization and actual terminal paths (no login or password), and publishes redacted tester journal lines and separate CSV/HTML existence checks. An unconfigured account is a possible startup blocker; a dedicated demo account or trusted Windows runner may be required. Run 9 confirmed the tester requires an account. The demo login and server are configured in scripts/ci/demo-account.psd1. Set the MT5_INVESTOR_PASSWORD repository Actions secret to the demo investor password. Never commit a password or use real-account access. Startup verifies authorization, demo account type and server; each tester run receives the same demo connection settings. Do not weaken the evidence gate.

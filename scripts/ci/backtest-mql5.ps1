@@ -4,11 +4,13 @@ param(
     [Parameter(Mandatory)][string]$CompilerVersion,
     [Parameter(Mandatory)][string]$CommonRoot,
     [Parameter(Mandatory)][string]$DataRoot,
-    [Parameter(Mandatory)][bool]$AccountConfigured
+    [Parameter(Mandatory)][hashtable]$Demo
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $ciCulture=[Globalization.CultureInfo]::InvariantCulture
+$investorPassword=[Environment]::GetEnvironmentVariable('MT5_INVESTOR_PASSWORD')
+if ([string]::IsNullOrWhiteSpace($investorPassword)) {throw 'BACKTEST_BLOCKED: missing investor access'}
 $terminalExe=Join-Path $Portable 'terminal64.exe'
 $profiles=Join-Path $Portable 'MQL5/Profiles/Tester'
 $commonFiles=Join-Path $CommonRoot 'Files'
@@ -67,6 +69,9 @@ InpBacktestRunId=$id
     $ini=Join-Path $Portable "marketiris-$name.ini"
     @"
 [Common]
+Login=$($Demo.Login)
+Server=$($Demo.Server)
+Password=$investorPassword
 KeepPrivate=0
 NewsEnable=0
 [Experts]
@@ -74,6 +79,7 @@ Enabled=1
 AllowLiveTrading=0
 AllowDllImport=0
 [Tester]
+Login=$($Demo.Login)
 Expert=MarketIris.ex5
 ExpertParameters=$presetName
 Symbol=EURUSD
@@ -95,7 +101,9 @@ Report=$reportName
 ReplaceReport=1
 ShutdownTerminal=1
 "@ | Set-Content -LiteralPath $ini -Encoding ascii
-    Copy-Item $ini $caseDir
+    # Do not publish the runtime INI containing account access.
+    (Get-Content -LiteralPath $ini | Where-Object { $_ -notmatch '^(Login|Password)=' }) |
+        Set-Content -LiteralPath (Join-Path $caseDir "marketiris-$name.ini") -Encoding ascii
     Remove-Item -LiteralPath $report,$marker -Force -ErrorAction SilentlyContinue
     Write-Host "BACKTEST START $name run=$id"
     $process=Start-Process -FilePath $terminalExe -WorkingDirectory $Portable -ArgumentList @('/portable',('/config:"{0}"' -f $ini)) -PassThru
@@ -118,16 +126,17 @@ ShutdownTerminal=1
             if(Test-Path -LiteralPath $logRoot) {
                 Get-ChildItem -LiteralPath $logRoot -Filter '*.log' -File -Recurse |
                     ForEach-Object {
-                        # No credentials supplied to this hosted job. Redact account identifiers
-                        # and skip credential-bearing lines before publishing diagnostic output.
+                        # Redact account identifiers and access before publishing diagnostic output.
                         Get-Content -LiteralPath $_.FullName -Tail 250 |
                             Where-Object {$_ -match '(?i)Tester|MarketIris|history|synchroniz|error|failed|testing|ticks|quality|account|authoriz|login|connect|agent|symbol|shutdown|config'} |
                             Where-Object {$_ -notmatch '(?i)password|credential|token|secret'} |
                             ForEach-Object {$_ -replace "(?i)'\d{4,}'","'[redacted]'" -replace '(?i)(account|login)(\s*[=:]?\s*)\d+','$1$2[redacted]'} |
+                            ForEach-Object { $_.Replace($investorPassword,'[redacted]').Replace($Demo.Login,'[redacted]') } |
                             Add-Content -LiteralPath $diagnostics
                     }
             }
         }
+        Remove-Item -LiteralPath $ini -Force -ErrorAction SilentlyContinue
         Write-Host "TESTER OUTPUT native_csv=$(Test-Path -LiteralPath $marker) html=$(Test-Path -LiteralPath $report)"
         if(Test-Path -LiteralPath $diagnostics) {
             Write-Host '--- Tester diagnostics (redacted) ---'
@@ -135,9 +144,6 @@ ShutdownTerminal=1
         }
     }
     if(-not (Test-Path -LiteralPath $marker) -or -not (Test-Path -LiteralPath $report)) {
-        if(-not $AccountConfigured) {
-            throw "BACKTEST_ACCOUNT_NOT_CONFIGURED: terminal probe reports no selected account; configure a dedicated demo history source before retrying. See diagnostics for the actual tester rejection."
-        }
         throw "Missing fresh native statistics or MT5 HTML report: $name; see tester diagnostics and runtime probe"
     }
     $rows=@(Import-Csv -LiteralPath $marker -Delimiter ';')
@@ -146,7 +152,7 @@ ShutdownTerminal=1
     if($row.schema -ne '1' -or $row.run_id -ne $id -or $row.symbol -ne 'EURUSD' -or
        $row.timeframe -ne 'PERIOD_M15' -or $row.currency -ne 'USD' -or
        (Read-Number $row 'leverage') -ne 100 -or
-       [string]::IsNullOrWhiteSpace($row.server)) {throw "Unexpected tester environment: $name"}
+       $row.server -ne $Demo.Server) {throw "Unexpected tester environment: $name"}
     $expected=@{execution=$case.execution;fast_ema=$case.fast;slow_ema=$case.slow;atr_period=14;
         risk_pct=0.5;daily_pct=2;max_lots=0.1;stop_atr=2;reward=2;spread_points=30;
         deviation_points=10;max_age_seconds=60;deposit=10000}
