@@ -37,6 +37,9 @@ jobs:
             }
             Write-Host "SYNTAX PASS $($_.Name)"
           }
+      - name: Test native journal evidence parser
+        shell: pwsh
+        run: ./scripts/ci/test-broker-journal.ps1
       - name: Compile and run 68 native assertions (offline)
         shell: pwsh
         run: ./scripts/ci/verify-mql5.ps1
@@ -60,7 +63,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Verify demo authorization and historical access
+      - name: Verify demo authorization from native terminal journal
         shell: pwsh
         env:
           MT5_INVESTOR_PASSWORD: ${{ secrets.MT5_PASSWORD }}

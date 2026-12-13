@@ -144,8 +144,9 @@ ShutdownTerminal=1
         }
     }
     if(-not (Test-Path -LiteralPath $marker) -or -not (Test-Path -LiteralPath $report)) {
-        throw "Missing fresh native statistics or MT5 HTML report: $name; see tester diagnostics and runtime probe"
+        throw "Missing fresh native statistics or MT5 HTML report: $name; see tester diagnostics"
     }
+    if($process.ExitCode -ne 0){throw "Strategy Tester exited unsuccessfully: $name code=$($process.ExitCode)"}
     $rows=@(Import-Csv -LiteralPath $marker -Delimiter ';')
     if($rows.Count -ne 1) {throw "Expected exactly one native result: $name"}
     $row=$rows[0]

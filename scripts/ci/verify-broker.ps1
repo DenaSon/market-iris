@@ -65,18 +65,16 @@ try {
     $compilerVersion = (Get-Item $editor).VersionInfo.FileVersion
     Write-Host "MetaEditor version: $compilerVersion"
 
-    $mql = Join-Path $portable 'MQL5'
-    foreach ($subdir in @('Include','Experts','Scripts','Files')) {
-        New-Item -ItemType Directory -Force -Path (Join-Path $mql $subdir) | Out-Null
+    if($Mode -eq 'backtest'){
+        $mql = Join-Path $portable 'MQL5'
+        foreach($subdir in @('Include','Experts','Files')){
+            New-Item -ItemType Directory -Force -Path (Join-Path $mql $subdir) | Out-Null
+        }
+        Copy-Item -Path (Join-Path $root 'mql5/Include/MarketIris') -Destination (Join-Path $mql 'Include') -Recurse -Force
+        $ea=Join-Path $mql 'Experts/MarketIris.mq5'
+        Copy-Item (Join-Path $root 'mql5/Experts/MarketIris.mq5') $ea
+        Compile-Mql5 $ea $editor $mql
     }
-    Copy-Item -Path (Join-Path $root 'mql5/Include/MarketIris') -Destination (Join-Path $mql 'Include') -Recurse -Force
-    $ea = Join-Path $mql 'Experts/MarketIris.mq5'
-    $test = Join-Path $mql 'Scripts/MarketIrisBrokerProbe.mq5'
-    Copy-Item (Join-Path $root 'mql5/Experts/MarketIris.mq5') $ea
-    Copy-Item (Join-Path $root 'mql5/Tests/MarketIrisBrokerProbe.mq5') $test
-    if($Mode -eq 'backtest'){Compile-Mql5 $ea $editor $mql}
-    Compile-Mql5 $test $editor $mql
-
     $demo=Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'demo-account.psd1')
     $probe=& (Join-Path $PSScriptRoot 'broker-session.ps1') -Portable $portable -Reports $reports -Demo $demo
     if($Mode -eq 'backtest'){
