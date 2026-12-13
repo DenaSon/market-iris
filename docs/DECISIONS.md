@@ -11,6 +11,7 @@
 | ADR-007 | Proposed | Default to signal-only; allow demo execution explicitly for testing. |
 | ADR-008 | Proposed | English public-facing repository documentation; retain existing master as default branch for now (main was originally proposed). |
 | ADR-009 | Pending | Choose software license; public visibility alone is not an open-source license. |
-| ADR-010 | Pending | Select strategy, instrument, timeframe, broker, account mode and risk parameters. |
+| ADR-010 | Pending | Select production strategy, instrument, timeframe, broker, account mode and risk parameters. |
+| ADR-011 | Experimental | EMA crossover (9/21) plus simple ATR (14) is a configurable baseline for signal tests, not an approved profitable strategy. |
 
 Update this log when a decision changes. Proposed items are not approvals. Record rationale and consequences for material architectural changes.

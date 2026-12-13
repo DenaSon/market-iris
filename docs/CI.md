@@ -2,9 +2,9 @@
 
 The `MarketIris CI / verify` job uses an ephemeral GitHub-hosted Windows 2022 runner. It downloads the official MetaQuotes installer, verifies its Authenticode signature, installs using the documented `/auto` flag, copies the installed terminal to a writable isolated directory and compiles both MQ5 programs using MetaEditor's command-line interface.
 
-The job requires a fresh EX5 and a compiler log showing zero errors and warnings for each source. It then starts the terminal with a configuration file that invokes the existing nine-case script. The script writes a fresh result file. The job fails on timeout, missing files, nonzero failures or any unexpected summary. It never substitutes static checks or mocked results for native execution.
+The job requires a fresh EX5 and a compiler log showing zero errors and warnings for each source. It then starts the terminal with a configuration file that invokes the native assertion script. The script writes a fresh result file. The job fails on timeout, missing files, nonzero failures or any unexpected summary. It never substitutes static checks or mocked results for native execution.
 
-EURUSD/M15 is a diagnostic startup chart only, not a chosen trading strategy. No login, broker password, API key, DLL access or live-trading permission is supplied. A first-run account dialog or unavailable chart can prevent headless startup: this is an unresolved validation dependency until a real hosted run succeeds. The native script tests are not a Strategy Tester backtest or demo-broker integration test.
+EURUSD/M15 is a diagnostic startup chart only, not a chosen trading strategy. No login, broker password, API key, DLL access or live-trading permission is supplied. A first-run account dialog or unavailable chart can prevent headless startup. The initial workflow succeeded on [run 2](https://github.com/DenaSon/market-iris/actions/runs/49163919091); subsequent runs still require actual success. The native script tests are not a Strategy Tester backtest or demo-broker integration test.
 
 Logs are attached even on failure. The installer follows the current vendor release (not a pinned MT5 build); the compiler version is logged. Review vendor license terms before wider automation or distribution; no vendor executable is committed or redistributed.
 
