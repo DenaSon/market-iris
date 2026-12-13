@@ -17,3 +17,7 @@ Once the first run validates the setup, repository administrators should enable 
 - [Installation](https://www.metatrader5.com/en/terminal/help/start_advanced/installation)
 - [MetaEditor command-line compilation](https://www.metatrader5.com/en/metaeditor/help/beginning/integration_ide)
 - [Terminal command-line startup](https://www.metatrader5.com/en/terminal/help/start_advanced/start)
+
+## Historical integration
+
+The verification job now also invokes `scripts/ci/backtest-mql5.ps1` after the native assertion script. See [MVP-01D](MVP-01D.md) for the scenario matrix and strict evidence checks. Native tester results and summary files are included in the verification artifact.

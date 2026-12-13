@@ -18,13 +18,13 @@ jobs:
   verify:
     name: verify
     runs-on: windows-2022
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Install MetaTrader, compile and run native tests
+      - name: Install MetaTrader, compile, test and backtest
         shell: pwsh
         run: ./scripts/ci/verify-mql5.ps1
       - name: Upload verification logs

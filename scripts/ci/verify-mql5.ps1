@@ -63,7 +63,8 @@ try {
     Copy-Item -Path (Join-Path $install '*') -Destination $portable -Recurse -Force
     $editor = Join-Path $portable 'metaeditor64.exe'
     $terminalExe = Join-Path $portable 'terminal64.exe'
-    Write-Host "MetaEditor version: $((Get-Item $editor).VersionInfo.FileVersion)"
+    $compilerVersion = (Get-Item $editor).VersionInfo.FileVersion
+    Write-Host "MetaEditor version: $compilerVersion"
 
     $mql = Join-Path $portable 'MQL5'
     foreach ($subdir in @('Include','Experts','Scripts','Files')) {
@@ -105,6 +106,7 @@ ShutdownTerminal=1
     Write-Host $result
     if ($result -ne 'SUMMARY total=68 failed=0') { throw "Native test failed or incomplete: $result" }
     Write-Host 'VERIFY PASS: both compilations and 68 native assertions.'
+    & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion
 } finally {
     if ($null -ne $terminal -and -not $terminal.HasExited) {
         Stop-Process -Id $terminal.Id -Force -ErrorAction SilentlyContinue

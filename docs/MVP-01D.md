@@ -1,0 +1,28 @@
+# MVP-01D — historical integration and backtest
+
+## Automated first increment
+
+The existing Windows CI still requires clean MQL5 compilation and all 68 native assertions. It additionally runs the actual MarketIris EA in the local MT5 Strategy Tester three times, using the official command-line configuration. No live trading or account credentials are supplied. Local agents only; no cloud or remote agents.
+
+| Scenario | EMA | Execution |
+| --- | --- | --- |
+| signal-only | 9/21 | disabled (must generate no deals or trades) |
+| baseline | 9/21 | tester enabled |
+| comparison | 12/26 | tester enabled |
+
+Common experimental fixture: EURUSD, M15, January 6 to February 1, 2025 (exclusive end), 10,000 simulated USD, 1:100 leverage, generated every-tick model, no delay, same 14-period simple ATR and existing risk defaults. The interval and alternative parameters were selected for integration coverage, not optimized or recommended. Broker/vendor data availability must be proven by each run; actual first/last tick and count are checked. A missing report, insufficient coverage, zero executed trades in either execution case, or differing history across scenarios fails CI. Negative profit does not fail CI.
+
+## Reports
+
+The tester-only OnTester handler exports native statistics with a unique run ID. The harness verifies loaded inputs and date coverage, preserves native HTML, input set, ini file, CSV statistics, diagnostic excerpts, and generates summary JSON/CSV/Markdown plus a GitHub job summary. Includes net and gross P/L, trade count, win rate, expectancy, profit factor, maximum relative equity drawdown and maximum monetary equity drawdown. Undefined ratios are null/N/A. Separate drawdown statistics need not occur at the same instant.
+
+Actual broker commissions, swaps, spread, history quality and forced end-of-test liquidation must be reviewed in the native report. The generated-tick model and no-delay fills are approximations; no pinned vendor data snapshot yet. No optimization, no walk-forward selection, no guaranteed profitability.
+
+## Remaining acceptance
+
+- First hosted native historical run must actually finish successfully; terminal history or account setup may be a blocker.
+- Run a dedicated demo-account smoke test for permissions, actual fill/rejection, attached stops, ledger persistence/restart, uncertain submission handling and disconnect.
+- Add a reproducible broker-history snapshot or real-tick dataset and out-of-sample windows in MVP-02; compare costs and parameter sensitivity without tuning against holdout.
+- Review individual risk/exposure outcomes and broker report, not only aggregate performance.
+
+References: [MT5 command-line tester configuration](https://www.metatrader5.com/en/terminal/help/start_advanced/start), [TesterStatistics](https://www.mql5.com/en/docs/common/testerstatistics), [history preparation](https://www.metatrader5.com/en/terminal/help/algotrading/test_preparation).
