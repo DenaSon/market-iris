@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "windows": [
+    {
+      "id": "development",
+      "role": "development",
+      "from": "2025.01.06",
+      "to": "2025.02.01"
+    },
+    {
+      "id": "holdout-01",
+      "role": "historical-holdout",
+      "from": "2025.02.03",
+      "to": "2025.03.01"
+    },
+    {
+      "id": "holdout-02",
+      "role": "historical-holdout",
+      "from": "2025.03.03",
+      "to": "2025.03.29"
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "signal-only",
+      "execution": 0,
+      "fast": 9,
+      "slow": 21
+    },
+    {
+      "name": "baseline",
+      "execution": 1,
+      "fast": 9,
+      "slow": 21
+    },
+    {
+      "name": "comparison",
+      "execution": 1,
+      "fast": 12,
+      "slow": 26
+    }
+  ]
+}
