@@ -1,4 +1,5 @@
-#property version "0.10"
+// Pre-release version is recorded by MI_VERSION in Logger.mqh.
+// Market distribution metadata is deferred until a release is planned.
 #property description "MarketIris MVP-01A: diagnostic foundation; no trading."
 
 #include <MarketIris/Config/Config.mqh>
