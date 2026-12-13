@@ -1,4 +1,3 @@
-#property script_show_inputs
 #property description "MarketIris configuration and lifecycle smoke tests."
 
 #include <MarketIris/Config/Config.mqh>
@@ -56,5 +55,14 @@ void OnStart()
              "restart", failures);
    app.Stop(0);
 
-   PrintFormat("[MarketIrisTest] SUMMARY total=9 failed=%d", failures);
+   string summary = StringFormat("SUMMARY total=9 failed=%d", failures);
+   Print("[MarketIrisTest] ", summary);
+   int handle = FileOpen("marketiris-test-result.txt", FILE_WRITE | FILE_TXT | FILE_ANSI);
+   if(handle == INVALID_HANDLE)
+   {
+      Print("[MarketIrisTest] ERROR result file unavailable: ", GetLastError());
+      return;
+   }
+   FileWriteString(handle, summary);
+   FileClose(handle);
 }

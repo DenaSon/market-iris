@@ -36,7 +36,7 @@ Use a demo terminal. From MT5 select File > Open Data Folder, then:
 
 ## Verification status
 
-Native MetaEditor compilation, script execution and terminal/tester smoke tests require a MetaTrader installation. They have not been performed by the authoring environment. Do not mark this phase validated until the actual results are recorded.
+The proposed [GitHub Actions workflow](CI.md) compiles the EA and runs the native test script. Hosted execution must be verified by actual workflow results. Manual demo chart lifecycle and Strategy Tester smoke checks remain separate.
 
 ## Next increments
 

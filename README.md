@@ -48,6 +48,7 @@ Python, Django, BaaS, ONNX, dedicated model training, GPU hosting and microservi
 - [MVP-01 specification](docs/MVP-01.md)
 - [MVP-01A installation and smoke tests](docs/MVP-01A.md)
 - [Testing and evaluation](docs/TESTING.md)
+- [Automated verification](docs/CI.md)
 - [Decision log](docs/DECISIONS.md)
 - [Security policy](SECURITY.md)
 
