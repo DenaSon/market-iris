@@ -82,7 +82,10 @@ try {
     $demo = Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'demo-account.psd1')
     $investorPassword = [Environment]::GetEnvironmentVariable('MT5_INVESTOR_PASSWORD')
     $hasCredential = -not [string]::IsNullOrWhiteSpace($investorPassword)
-    if ($demo.Login -notmatch '^[0-9]+
+    if ($demo.Login -notmatch '^[0-9]+$' -or $demo.Server -ne 'LiteFinance-MT5-Demo' -or
+        ($hasCredential -and $investorPassword -match '[\r\n]')) {
+        throw 'Invalid demo account configuration'
+    }
     $marker = Join-Path $mql 'Files/marketiris-test-result.txt'
     $probePath = Join-Path $mql 'Files/marketiris-runtime-probe.txt'
     Remove-Item -LiteralPath $marker,$probePath -Force -ErrorAction SilentlyContinue
@@ -142,65 +145,6 @@ ShutdownTerminal=1
         throw 'DEMO_AUTHORIZATION_NOT_CONFIRMED'
     }
     & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion -CommonRoot $probe.common_path -DataRoot $probe.data_path -Demo $demo
-} finally {
-    if ($null -ne $terminal -and -not $terminal.HasExited) {
-        Stop-Process -Id $terminal.Id -Force -ErrorAction SilentlyContinue
-    }
-    # Keep only application diagnostic lines, not account/session journals.
-    if (Test-Path -LiteralPath $portable) {
-        $logs = Get-ChildItem -Path (Join-Path $portable 'MQL5/Logs') -Filter '*.log' -ErrorAction SilentlyContinue
-        foreach ($logFile in $logs) {
-            Get-Content -LiteralPath $logFile.FullName | Where-Object { $_ -match '\[MarketIris(?:Test)?\]' } |
-                Add-Content -LiteralPath (Join-Path $reports 'native-test-journal.log')
-        }
-    }
-    Stop-Transcript | Out-Null
-}
- -or $demo.Server -ne 'LiteFinance-MT5-Demo' -or
-        ($hasCredential -and $investorPassword -match '[\r\n]')) {
-        throw 'Invalid demo account configuration'
-    }
-    $marker = Join-Path $mql 'Files/marketiris-test-result.txt'
-    $probePath = Join-Path $mql 'Files/marketiris-runtime-probe.txt'
-    Remove-Item -LiteralPath $marker,$probePath -Force -ErrorAction SilentlyContinue
-    $ini = Join-Path $portable 'marketiris-ci.ini'
-    @'
-[Common]
-KeepPrivate=0
-NewsEnable=0
-[Experts]
-Enabled=1
-AllowLiveTrading=0
-AllowDllImport=0
-[StartUp]
-Symbol=EURUSD
-Period=M15
-Script=MarketIrisConfigTests
-ShutdownTerminal=1
-'@ | Set-Content -LiteralPath $ini -Encoding ascii
-    $terminal = Start-Process -FilePath $terminalExe -ArgumentList @('/portable', ('/config:"{0}"' -f $ini)) -PassThru
-    Wait-ProcessBounded $terminal 240 'MetaTrader native test script'
-    if (-not (Test-Path -LiteralPath $marker)) {
-        throw 'Native test result missing: startup may require a configured chart or account. Runtime test is not passed.'
-    }
-    Copy-Item -LiteralPath $marker -Destination $reports
-    $result = (Get-Content -LiteralPath $marker -Raw).Trim()
-    Write-Host $result
-    if ($result -ne 'SUMMARY total=68 failed=0') { throw "Native test failed or incomplete: $result" }
-    Write-Host 'VERIFY PASS: both compilations and 68 native assertions.'
-    if (-not (Test-Path -LiteralPath $probePath)) { throw 'Native runtime probe missing' }
-    # Parse key=value without interpreting Windows path backslashes.
-    $probe = @{}
-    foreach ($line in (Get-Content -LiteralPath $probePath)) {
-        $parts = $line -split '=',2
-        if ($parts.Count -eq 2) { $probe[$parts[0]] = $parts[1] }
-    }
-    foreach ($key in @('account_configured','connected','symbol_selected','series_synchronized','common_path','data_path')) {
-        if (-not $probe.ContainsKey($key)) { throw "Runtime probe missing $key" }
-    }
-    Copy-Item -LiteralPath $probePath -Destination $reports
-    Write-Host "RUNTIME PROBE account_configured=$($probe.account_configured) connected=$($probe.connected) symbol_selected=$($probe.symbol_selected) series_synchronized=$($probe.series_synchronized)"
-    & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion -CommonRoot $probe.common_path -DataRoot $probe.data_path -AccountConfigured ($probe.account_configured -eq '1')
 } finally {
     if ($null -ne $terminal -and -not $terminal.HasExited) {
         Stop-Process -Id $terminal.Id -Force -ErrorAction SilentlyContinue
