@@ -1,14 +1,17 @@
 param(
     [Parameter(Mandatory)][string]$Portable,
     [Parameter(Mandatory)][string]$Reports,
-    [Parameter(Mandatory)][string]$CompilerVersion
+    [Parameter(Mandatory)][string]$CompilerVersion,
+    [Parameter(Mandatory)][string]$CommonRoot,
+    [Parameter(Mandatory)][string]$DataRoot,
+    [Parameter(Mandatory)][bool]$AccountConfigured
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $ciCulture=[Globalization.CultureInfo]::InvariantCulture
 $terminalExe=Join-Path $Portable 'terminal64.exe'
 $profiles=Join-Path $Portable 'MQL5/Profiles/Tester'
-$commonFiles=Join-Path $env:APPDATA 'MetaQuotes/Terminal/Common/Files'
+$commonFiles=Join-Path $CommonRoot 'Files'
 New-Item -ItemType Directory -Force -Path $profiles,$commonFiles | Out-Null
 $out=Join-Path $Reports 'backtests'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
@@ -71,7 +74,7 @@ Enabled=1
 AllowLiveTrading=0
 AllowDllImport=0
 [Tester]
-Expert=MarketIris
+Expert=MarketIris.ex5
 ExpertParameters=$presetName
 Symbol=EURUSD
 Period=M15
@@ -101,26 +104,41 @@ ShutdownTerminal=1
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
             throw "Strategy Tester timed out: $name"
         }
+        Write-Host "TESTER PROCESS EXIT code=$($process.ExitCode)"
     } finally {
         if(Test-Path -LiteralPath $marker) {Copy-Item $marker (Join-Path $caseDir 'native-statistics.csv')}
         Get-ChildItem -LiteralPath $Portable -File -Filter "marketiris-$name*" |
             Where-Object {$_.Extension -in @('.htm','.html','.png','.gif','.jpg')} |
             Copy-Item -Destination $caseDir
         # Preserve diagnostic excerpts even when startup/history download fails.
-        $logRoots=@((Join-Path $Portable 'Tester'),(Join-Path $Portable 'Logs'))
+        $logRoots=@((Join-Path $Portable 'Tester'),(Join-Path $Portable 'Logs'),
+                    (Join-Path $DataRoot 'Tester'),(Join-Path $DataRoot 'Logs')) | Select-Object -Unique
+        $diagnostics=Join-Path $caseDir 'tester-diagnostics.log'
         foreach($logRoot in $logRoots) {
             if(Test-Path -LiteralPath $logRoot) {
                 Get-ChildItem -LiteralPath $logRoot -Filter '*.log' -File -Recurse |
                     ForEach-Object {
-                        Get-Content -LiteralPath $_.FullName -Tail 200 |
-                            Where-Object {$_ -match 'MarketIris|history|synchroniz|error|failed|testing|ticks|quality'} |
-                            Add-Content -LiteralPath (Join-Path $caseDir 'tester-diagnostics.log')
+                        # No credentials supplied to this hosted job. Redact account identifiers
+                        # and skip credential-bearing lines before publishing diagnostic output.
+                        Get-Content -LiteralPath $_.FullName -Tail 250 |
+                            Where-Object {$_ -match '(?i)Tester|MarketIris|history|synchroniz|error|failed|testing|ticks|quality|account|authoriz|login|connect|agent|symbol|shutdown|config'} |
+                            Where-Object {$_ -notmatch '(?i)password|credential|token|secret'} |
+                            ForEach-Object {$_ -replace "(?i)'\d{4,}'","'[redacted]'" -replace '(?i)(account|login)(\s*[=:]?\s*)\d+','$1$2[redacted]'} |
+                            Add-Content -LiteralPath $diagnostics
                     }
             }
         }
+        Write-Host "TESTER OUTPUT native_csv=$(Test-Path -LiteralPath $marker) html=$(Test-Path -LiteralPath $report)"
+        if(Test-Path -LiteralPath $diagnostics) {
+            Write-Host '--- Tester diagnostics (redacted) ---'
+            Get-Content -LiteralPath $diagnostics -Tail 100 | ForEach-Object {Write-Host $_}
+        }
     }
     if(-not (Test-Path -LiteralPath $marker) -or -not (Test-Path -LiteralPath $report)) {
-        throw "Missing fresh native statistics or MT5 HTML report: $name"
+        if(-not $AccountConfigured) {
+            throw "BACKTEST_ACCOUNT_NOT_CONFIGURED: terminal probe reports no selected account; configure a dedicated demo history source before retrying. See diagnostics for the actual tester rejection."
+        }
+        throw "Missing fresh native statistics or MT5 HTML report: $name; see tester diagnostics and runtime probe"
     }
     $rows=@(Import-Csv -LiteralPath $marker -Delimiter ';')
     if($rows.Count -ne 1) {throw "Expected exactly one native result: $name"}

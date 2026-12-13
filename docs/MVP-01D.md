@@ -26,3 +26,7 @@ Actual broker commissions, swaps, spread, history quality and forced end-of-test
 - Review individual risk/exposure outcomes and broker report, not only aggregate performance.
 
 References: [MT5 command-line tester configuration](https://www.metatrader5.com/en/terminal/help/start_advanced/start), [TesterStatistics](https://www.mql5.com/en/docs/common/testerstatistics), [history preparation](https://www.metatrader5.com/en/terminal/help/algotrading/test_preparation).
+
+## Diagnosing headless startup
+
+CI run 8 compiled both sources and passed 68 assertions, but the control tester exited without either result file. The diagnostic artifact showed that the startup INI was loaded, not that the tester completed. The revised runtime probe records account presence, connectivity, synchronization and actual terminal paths (no login or password), and publishes redacted tester journal lines and separate CSV/HTML existence checks. An unconfigured account is a possible startup blocker; a dedicated demo account or trusted Windows runner may be required. Do not add credentials to public pull requests or weaken the evidence gate.

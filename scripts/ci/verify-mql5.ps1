@@ -80,7 +80,8 @@ try {
 
     # Fresh isolated runtime. No account credentials or secrets are supplied.
     $marker = Join-Path $mql 'Files/marketiris-test-result.txt'
-    Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+    $probePath = Join-Path $mql 'Files/marketiris-runtime-probe.txt'
+    Remove-Item -LiteralPath $marker,$probePath -Force -ErrorAction SilentlyContinue
     $ini = Join-Path $portable 'marketiris-ci.ini'
     @'
 [Common]
@@ -106,7 +107,19 @@ ShutdownTerminal=1
     Write-Host $result
     if ($result -ne 'SUMMARY total=68 failed=0') { throw "Native test failed or incomplete: $result" }
     Write-Host 'VERIFY PASS: both compilations and 68 native assertions.'
-    & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion
+    if (-not (Test-Path -LiteralPath $probePath)) { throw 'Native runtime probe missing' }
+    # Parse key=value without interpreting Windows path backslashes.
+    $probe = @{}
+    foreach ($line in (Get-Content -LiteralPath $probePath)) {
+        $parts = $line -split '=',2
+        if ($parts.Count -eq 2) { $probe[$parts[0]] = $parts[1] }
+    }
+    foreach ($key in @('account_configured','connected','symbol_selected','series_synchronized','common_path','data_path')) {
+        if (-not $probe.ContainsKey($key)) { throw "Runtime probe missing $key" }
+    }
+    Copy-Item -LiteralPath $probePath -Destination $reports
+    Write-Host "RUNTIME PROBE account_configured=$($probe.account_configured) connected=$($probe.connected) symbol_selected=$($probe.symbol_selected) series_synchronized=$($probe.series_synchronized)"
+    & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion -CommonRoot $probe.common_path -DataRoot $probe.data_path -AccountConfigured ($probe.account_configured -eq '1')
 } finally {
     if ($null -ne $terminal -and -not $terminal.HasExited) {
         Stop-Process -Id $terminal.Id -Force -ErrorAction SilentlyContinue

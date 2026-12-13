@@ -212,6 +212,21 @@ void OnStart()
    MI_TestSignals(failures);
    MI_TestRisk(failures);
 
+   // Report environment separately; no account number, credentials or server identity.
+   int probe=FileOpen("marketiris-runtime-probe.txt",FILE_WRITE|FILE_TXT|FILE_UNICODE);
+   if(probe!=INVALID_HANDLE)
+   {
+      FileWriteString(probe,StringFormat("account_configured=%d\r\nconnected=%d\r\nsymbol_selected=%d\r\nseries_synchronized=%d\r\ncommon_path=%s\r\ndata_path=%s\r\n",
+                     (AccountInfoInteger(ACCOUNT_LOGIN)>0?1:0),
+                     (TerminalInfoInteger(TERMINAL_CONNECTED)?1:0),
+                     (SymbolInfoInteger(_Symbol,SYMBOL_SELECT)?1:0),
+                     (SeriesInfoInteger(_Symbol,_Period,SERIES_SYNCHRONIZED)?1:0),
+                     TerminalInfoString(TERMINAL_COMMONDATA_PATH),
+                     TerminalInfoString(TERMINAL_DATA_PATH)));
+      FileClose(probe);
+   }
+   else Print("[MarketIrisTest] RUNTIME_PROBE_FAILED ",GetLastError());
+
    string summary = StringFormat("SUMMARY total=68 failed=%d", failures);
    Print("[MarketIrisTest] ", summary);
    int handle = FileOpen("marketiris-test-result.txt", FILE_WRITE | FILE_TXT | FILE_ANSI);
