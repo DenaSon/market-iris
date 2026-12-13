@@ -1,0 +1,26 @@
+# Secrets and local config
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.local.set
+*.local.json
+
+# MQL5 generated binaries and logs
+*.ex5
+*.log
+
+# Local and generated data
+/backtest-results/
+/local-data/
+/coverage/
+/vendor/
+/node_modules/
+
+# IDE and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
