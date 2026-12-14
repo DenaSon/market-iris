@@ -168,6 +168,50 @@ void MI_TestRisk(int &failures)
    ledger.Close();
 }
 
+void MI_TestMarketClosedRecovery(int &failures)
+{
+   CMIIntentLedger ledger;
+   string reason;
+   MI_Expect(ledger.Open(true,0,reason) && ledger.Begin(100,reason),
+             "market_closed_fixture_pending",failures);
+   MqlTradeResult result={};
+   result.retcode=TRADE_RETCODE_MARKET_CLOSED;
+   MI_Expect(!ledger.ResolveMarketClosed(result,false,true,true),"market_closed_account_changed",failures);
+   MI_Expect(!ledger.ResolveMarketClosed(result,true,false,true),"market_closed_exposure_blocks",failures);
+   MI_Expect(!ledger.ResolveMarketClosed(result,true,true,false),"market_closed_disconnect_blocks",failures);
+   result.deal=1;
+   MI_Expect(!ledger.ResolveMarketClosed(result,true,true,true),"market_closed_deal_present",failures);
+   result.deal=0; result.order=1;
+   MI_Expect(!ledger.ResolveMarketClosed(result,true,true,true),"market_closed_order_present",failures);
+   result.order=0; result.volume=0.01;
+   MI_Expect(!ledger.ResolveMarketClosed(result,true,true,true),"market_closed_volume_present",failures);
+   result.volume=0; result.retcode_external=1;
+   MI_Expect(!ledger.ResolveMarketClosed(result,true,true,true),"market_closed_external_code",failures);
+   result.retcode_external=0;
+   result.retcode=TRADE_RETCODE_TIMEOUT;
+   MI_Expect(!ledger.ResolveMarketClosed(result,true,true,true),"timeout_stays_unresolved",failures);
+   result.retcode=TRADE_RETCODE_CONNECTION;
+   MI_Expect(!ledger.ResolveMarketClosed(result,true,true,true),"connection_stays_unresolved",failures);
+   result.retcode=TRADE_RETCODE_DONE_PARTIAL;
+   MI_Expect(!ledger.ResolveMarketClosed(result,true,true,true),"partial_stays_unresolved",failures);
+   result.retcode=TRADE_RETCODE_DONE;
+   MI_Expect(!ledger.ResolveMarketClosed(result,true,true,true),"done_without_confirmation_stays_unresolved",failures);
+   result.retcode=0;
+   MI_Expect(!ledger.ResolveMarketClosed(result,true,true,true),"unknown_stays_unresolved",failures);
+   ledger.Close();
+   MI_Expect(ledger.Open(true,0,reason) && !ledger.Eligible(160,reason) &&
+             reason=="UNRESOLVED_TRADE_INTENT","uncertain_intent_remains_pending",failures);
+   result.retcode=TRADE_RETCODE_MARKET_CLOSED;
+   MI_Expect(ledger.ResolveMarketClosed(result,true,true,true),"definitive_market_closed_resolved",failures);
+   ledger.Close();
+   MI_Expect(ledger.Open(true,0,reason) && !ledger.Eligible(100,reason) &&
+             reason=="DUPLICATE_OR_OLD_TRADE_INTENT","market_closed_same_bar_consumed",failures);
+   MI_Expect(ledger.Eligible(160,reason),"market_closed_next_signal_eligible",failures);
+   MI_Expect(!ledger.ResolveMarketClosed(result,true,true,true),"no_pending_intent_cannot_resolve",failures);
+   MI_Expect(ledger.Begin(160,reason) && ledger.Confirm(),"next_intent_can_complete",failures);
+   ledger.Close();
+}
+
 void MI_TestSignalContext(int &failures)
 {
    MqlRates rates[];
@@ -249,6 +293,7 @@ void OnStart()
 
    MI_TestSignals(failures);
    MI_TestRisk(failures);
+   MI_TestMarketClosedRecovery(failures);
    MI_TestSignalContext(failures);
    MI_Expect(MI_AdxStrengthPass(true,25.0),"adx_threshold_inclusive",failures);
    MI_Expect(!MI_AdxStrengthPass(true,24.99),"adx_weak_trend_blocked",failures);
@@ -256,7 +301,7 @@ void OnStart()
    MI_Expect(MI_AdxStrengthPass(true,60.0) && !MI_AdxStrengthPass(true,101.0),"adx_valid_range",failures);
    MI_Expect(!mi_context_adx_filter,"adx_disabled_outside_research",failures);
 
-   string summary = StringFormat("SUMMARY total=81 failed=%d", failures);
+   string summary = StringFormat("SUMMARY total=100 failed=%d", failures);
    Print("[MarketIrisTest] ", summary);
    int handle = FileOpen("marketiris-test-result.txt", FILE_WRITE | FILE_TXT | FILE_ANSI);
    if(handle == INVALID_HANDLE)
