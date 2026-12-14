@@ -1,0 +1,77 @@
+# MVP-02 — evidence-first strategy research and acceptance
+
+**Decision date:** 2026-12-14. This is the governing Phase 02 plan; earlier increment documents preserve historical experiment protocols. Current scope is research and demo/tester only. Positive results are empirical evidence, not proof of future profitability.
+
+## Objective and current state
+
+Before developing Laravel, Telegram, dashboards or runtime AI, establish a credible after-cost trading advantage with simple, reliable MQL5 rules. Prefer no trade over a weak trade. Do not compensate for poor performance by increasing risk.
+
+- MVP-01A–D: core, deterministic controls and initial historical integration merged. Dedicated broker execution/restart checks remain in MVP-02D.
+- MVP-02A: merged (PR #5); initial frozen three-window evaluation.
+- MVP-02B: merged (PR #6, commit 793935f). CI run 23 passed 127 software checks and 24 native runs, including cost reconciliation and three verified recent real-mode comparisons.
+- MVP-02C: [PR #7](https://github.com/DenaSon/market-iris/pull/7), walk-forward research implemented; run 26 had passed verify, broker and the standard 24 backtests, while walkforward was still running at this documentation snapshot. Full acceptance is not yet asserted.
+- Older real-tick history remains unavailable in the previously tested 2025 windows; generated fallback is not real-tick validation. Demo execution and sustained positive performance remain unproven.
+
+## Ordered increments
+
+| Increment | Scope | Deliverable |
+| --- | --- | --- |
+| 02C | Locked training-only selection, forward folds and final evaluation. | Review completed CI and frozen selection reports; do not promote a candidate merely because CI passes. |
+| 02D | Dedicated operational demo smoke. | Verify actual demo fills/rejections, SL/TP, state persistence and restart, disconnect/reconnect, stale signals, duplicate intents and fail-closed uncertain submissions. |
+| 02E | Small strategy experiments. | Loss diagnosis first; add one testable rule or alternative strategy at a time. |
+| 02F | Final strategy validation. | Freeze the candidate; collect independent after-cost real-tick and forward-demo evidence, stress tests and explicit acceptance decision. |
+
+The initial 02D operational smoke is not a substitute for the extended 02F forward-demo performance study.
+
+## MVP-02E — controlled strategy improvement
+
+| Step | Experiment | Purpose |
+| --- | --- | --- |
+| 02E-01 | Analyze losing trades and rejected signals. | Identify regimes, hours, spread, volatility and recurring loss patterns before changing rules. |
+| 02E-02 | ADX trend-strength filter. | Test whether weak-trend EMA entries can be excluded beneficially. |
+| 02E-03 | Higher-timeframe trend confirmation. | Test one simple, closed-bar confirmation rule without look-ahead. |
+| 02E-04 | Volatility and session filters. | Evaluate one condition at a time against the unchanged comparator. |
+| 02E-05 | Mean-reversion candidate. | Test a separate simple rule for suitable non-trending markets. |
+| 02E-06 | Breakout candidate. | Test a separate simple rule for range expansion. |
+| 02E-07 | Market-regime selection. | Only if independent candidates merit combination, test a simple deterministic selector with a no-trade option. |
+
+These are planned experiments, not pre-approved trading rules. Do not implement all filters at once. Each step needs a frozen baseline, hypothesis, cost-consistent matched comparisons, chronological development and independent evaluation, and documented retain/reject reasoning. Reject additions without meaningful reproducible improvement. Avoid selection based solely on the most favorable observed outcome. No repeated tuning on the final interval.
+
+Keep EUR/USD as the initial research instrument, use the existing MQL5 core and independent risk engine, and reuse existing native CI/reporting. Do not create additional services, a plugin framework, unnecessary abstractions or an AI dependency for these experiments.
+
+## MVP-02F — mandatory acceptance before MVP-03
+
+The following initial research thresholds were agreed on 2026-12-14. Evaluate a frozen strategy with active trades, after realistic trading costs and on independent out-of-sample evidence.
+
+| Criterion | Target |
+| --- | --- |
+| Net return after all applicable costs | Strictly positive |
+| Profit factor | >= 1.3 |
+| Sharpe ratio | >= 1 |
+| Maximum equity drawdown | <= 5% |
+| Completed out-of-sample trades | >= 200 |
+| Verified actual real-tick history | 6–12 months |
+| Prospective forward-demo study | At least eight weeks |
+| Cost robustness | Stress increased commissions, spreads and slippage; document sensitivity and material failures. |
+| Regime robustness | Evaluate varied trend, range and volatility conditions; document stability and weaknesses. |
+| Operational readiness | MVP-02D complete; no unresolved material execution or risk-control failures. |
+
+Before the final evaluation, specify exact measurement conventions, annualization and sampling for Sharpe, the final date ranges, cost-stress scenarios, and the precise regime evaluation rules. Use equity time series for drawdown and daily portfolio returns for risk-adjusted statistics; do not sum independent-window drawdowns or treat independent deposits as one equity curve. Missing history, inadequate sample sizes, undefined metrics and unavailable evidence must be explicitly classified as incomplete rather than successful. Do not count synthetic fallback ticks toward verified real history. Acquire an appropriate verified data source if the current broker cannot supply sufficient coverage.
+
+Technical CI success and financial/research acceptance are separate. A losing experiment may pass technical CI when correctly executed and reported; it cannot satisfy the positive-performance gate. No trading/no eligible candidate is a legitimate result, but cannot satisfy the active-trade sample or profitability requirement. Preserve all results, including unfavorable ones. Do not revise thresholds after seeing final results. If a candidate fails, return to development with a new reserved evaluation protocol; do not repeatedly optimize against the same final holdout.
+
+MVP-03 is blocked until the owner reviews the complete evidence and explicitly accepts the Phase 02 gate. Even then, real-money trading requires separate authorization and risk review. No profitability guarantee or investment recommendation is implied.
+
+## AI and platform sequencing
+
+Defer Laravel, Telegram, dashboards and runtime AI until Phase 02 acceptance. The future AI baseline comparison starts in MVP-05 shadow mode: market-regime assessment, signal-quality review, economic-news context and post-trade analysis. Evaluate with timestamped inputs, recorded responses, latency and cost, and prospective evidence. Only grant constrained advisory influence after demonstrated incremental value; never allow AI to override deterministic risk rules, issue direct broker orders or increase risk.
+
+## Engineering discipline
+
+- One small, reviewable change per experiment; avoid unnecessary architecture and dependencies.
+- All required CI jobs must actually pass before merge; preserve artifacts and exact commit IDs.
+- Keep existing strategy and risk defaults unchanged until an approved evidence-based change.
+- Separate technical correctness, research profitability and real-money readiness.
+- Reuse the current MQL5 execution core and CI-only Python evidence tooling.
+
+See [roadmap](ROADMAP.md), [testing](TESTING.md), [architecture](ARCHITECTURE.md), and [decision log](DECISIONS.md).
