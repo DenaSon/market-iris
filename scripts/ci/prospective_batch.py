@@ -111,12 +111,12 @@ def main():
         point=float(info.point)
         left,right=audit.day_bounds(day)
         audit.warmup_period(mt5,symbol,day.isoformat(),(day+timedelta(days=1)).isoformat())
-        rates,re=audit.fetch(mt5,lambda:mt5.copy_rates_range(symbol,mt5.TIMEFRAME_M1,left,right-timedelta(seconds=1)))
-        ticks,te=audit.fetch(mt5,lambda:mt5.copy_ticks_range(symbol,left,right,mt5.COPY_TICKS_ALL))
-        if rates is None or ticks is None or re is not None or te is not None:
-            raise RuntimeError(f"NATIVE_API_FAILURE rates={re} ticks={te}")
+        rates,rate_error=audit.fetch(mt5,lambda:mt5.copy_rates_range(symbol,mt5.TIMEFRAME_M1,left,right-timedelta(seconds=1)))
+        ticks,tick_error=audit.fetch(mt5,lambda:mt5.copy_ticks_range(symbol,left,right,mt5.COPY_TICKS_ALL))
+        if rates is None or ticks is None or rate_error is not None or tick_error is not None:
+            raise RuntimeError(f"NATIVE_API_FAILURE rates={rate_error} ticks={tick_error}")
         ticks=ticks[ticks["time_msc"]!=int(right.timestamp())*1000]
-        row=audit.describe_day(day,rates,ticks,te,re,point=point)
+        row=audit.describe_day(day,rates,ticks,tick_error,rate_error,point=point)
         audit.session(mt5,args,identity)
         audit.require_maxbars(mt5.terminal_info())
         if mt5.terminal_info().trade_allowed:

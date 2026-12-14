@@ -1,6 +1,9 @@
 import importlib.util
 import tempfile
 import unittest
+import json
+from types import SimpleNamespace
+from unittest.mock import patch
 from datetime import datetime, date, timezone
 from pathlib import Path
 import prospective_batch as b
@@ -59,6 +62,46 @@ class BatchTests(unittest.TestCase):
             smoke=Path(tmp)/"smoke"
             b.publish(smoke,d,rates,ticks,row,self.dt(2026,12,17),"a"*40,.01,True,"1","1")
             self.assertEqual([x.name for x in smoke.iterdir()],["manifest.json"])
+
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"),"native adapter dependency")
+    def test_main_native_capture_end_to_end(self):
+        import numpy as np
+        for smoke,day,clock in ((True,b.SMOKE,self.dt(2026,12,14)),
+                                (False,b.START,self.dt(2026,12,17))):
+            with self.subTest(smoke=smoke), tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp)
+                terminal=root/"terminal64.exe"
+                stamp=int(b.audit.day_bounds(day)[0].timestamp())
+                rates=np.array([(stamp,100.,101.,100.,101.)],
+                    dtype=[("time","i8"),("open","f8"),("high","f8"),("low","f8"),("close","f8")])
+                ticks=np.array([(stamp*1000,100.,100.2),(stamp*1000+1000,101.,101.2)],
+                    dtype=[("time_msc","i8"),("bid","f8"),("ask","f8")])
+                info=SimpleNamespace(custom=False,trade_contract_size=100,point=.01,chart_mode=0)
+                term=SimpleNamespace(connected=True,trade_allowed=False,path=str(root),
+                    data_path=str(root),maxbars=1000000)
+                account=SimpleNamespace(login=123,server=b.audit.SERVER,trade_mode=0,trade_allowed=False)
+                mt5=SimpleNamespace(initialize=lambda *a,**k:True,shutdown=lambda:None,
+                    account_info=lambda:account,terminal_info=lambda:term,
+                    symbol_info=lambda _:info,symbol_select=lambda *a:True,
+                    TIMEFRAME_M1=1,COPY_TICKS_ALL=0,
+                    copy_rates_range=lambda *a:rates,copy_ticks_range=lambda *a:ticks,
+                    last_error=lambda:(1,"Success"))
+                (root/"symbol-resolution.json").write_text(json.dumps(dict(server=b.audit.SERVER,
+                    canonical="XAUUSD",symbol="XAUUSD_o",properties=dict(contract_size=100,point=.01))),
+                    encoding="utf-8")
+                argv=["prospective_batch.py","--terminal",str(terminal),"--login","123",
+                    "--server",b.audit.SERVER,"--reports",str(root),"--commit","a"*40,"--day",day.isoformat()]
+                if smoke:
+                    argv.append("--smoke")
+                with patch.dict("sys.modules",{"MetaTrader5":mt5}), patch("sys.argv",argv), patch.object(b,"datetime") as dt:
+                    dt.now.return_value=clock
+                    b.main()
+                manifest=json.loads((root/"batch"/"manifest.json").read_text())
+                self.assertEqual(manifest["status"],"NATIVE_PARITY_PASS")
+                self.assertEqual(manifest["smoke"],smoke)
+                self.assertFalse(manifest["live_observation"])
+                self.assertEqual((root/"batch"/"native.npz").exists(),not smoke)
 
 
 if __name__=="__main__":
