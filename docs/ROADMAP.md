@@ -26,8 +26,10 @@ CI-02 selectively routes documentation, native verification and full research jo
 | MVP-02C | Training-only parameter selection, walk-forward folds and locked final evaluation. | Merged (PR #7, run 26); 144 software checks and 43 native runs passed. No stable positive EMA candidate established. |
 | MVP-02D | Dedicated forward-demo operational smoke: permissions, fills/rejections, attached stops, ledger restart, disconnect and uncertain submissions. | Planned; complete before final Phase 02 acceptance. |
 | MVP-02E-00 | Compare EUR/USD and gold with the same core and risk ceilings. | Merged in PR #10; 18 native cases passed. |
-| MVP-02E-01 | Extended gold research: locked training, forward/final and real-mode diagnostic. | Implemented on research branch; CI verification pending. |
-| MVP-02E-02–04 | Diagnose losses; test individual strategy filters and alternatives only as justified. | Planned. |
+| MVP-02E-01 | Extended gold research: locked training, forward/final and real-mode diagnostic. | Merged in PR #11; 25 native cases passed; profitability not established. |
+| MVP-02E-02 | Reconcile positions and diagnose losses. | Merged in PR #12. |
+| MVP-02E-03A | [Observational signal context](MVP-02E-03A.md). | Implemented on research branch; CI verification pending. |
+| MVP-02E-03B–04 | Test individual trend/strength/structure filters and alternatives only as justified. | Planned. |
 | MVP-02F | Freeze a candidate and validate sustained after-cost profitability and robustness using independent real-tick and forward-demo evidence. | Planned; mandatory business/research gate before MVP-03. |
 
 Gold is the primary research instrument after the comparison; EUR/USD remains the regression comparator. The core stays single-symbol and unchanged. Do not start Laravel, Telegram, dashboard or runtime AI integration while Phase 02 is incomplete. Keep implementation simple; add strategy variants and filters one at a time, retaining only measured improvements. Never increase risk merely to turn negative returns positive.
