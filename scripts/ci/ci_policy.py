@@ -43,6 +43,7 @@ TARGETED = {
     "scripts/ci/pullback_research.py": {"pullback"},
     ".github/workflows/pullback-research.yml": {"pullback"},
     "scripts/ci/data_audit.py": {"data_audit"},
+    "scripts/ci/market_structure.py": {"data_audit"},
     ".github/workflows/data-audit.yml": {"data_audit"},
     ".github/workflows/regime-research.yml": {"regime"},
 }

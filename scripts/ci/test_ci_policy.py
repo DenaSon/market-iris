@@ -113,7 +113,7 @@ class SelectiveTests(unittest.TestCase):
                          dict(mode="offline",docs=False,gold=False,adx=False,comparison=False,regime=False,breakout=False,pullback=True,data_audit=False))
 
     def test_data_audit_only(self):
-        self.assertEqual(route(["scripts/ci/data_audit.py",".github/workflows/data-audit.yml"]),
+        self.assertEqual(route(["scripts/ci/data_audit.py","scripts/ci/market_structure.py",".github/workflows/data-audit.yml"]),
                          dict(mode="offline",docs=False,gold=False,adx=False,comparison=False,regime=False,breakout=False,pullback=False,data_audit=True))
 
     def test_shared_runner_and_risk(self):
