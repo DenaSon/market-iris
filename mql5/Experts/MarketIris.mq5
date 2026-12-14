@@ -30,6 +30,7 @@ datetime g_last_tick=0;
 
 int OnInit()
 {
+   MI_AuditStart(InpBacktestRunId);
    g_tester_ticks=0;
    g_first_tick=0;
    g_last_tick=0;
@@ -50,6 +51,7 @@ void OnTick()
       if(g_tester_ticks==0) g_first_tick=now;
       g_last_tick=now;
       g_tester_ticks++;
+      MI_AuditTick();
    }
    g_app.Tick();
 }
@@ -61,6 +63,9 @@ void OnDeinit(const int reason)
 
 double OnTester()
 {
+   if(MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_OPTIMIZATION) &&
+      MI_ValidRunId(InpBacktestRunId) && !MI_AuditExport(InpBacktestRunId))
+      Print("[MarketIris] TESTER_AUDIT_EXPORT_FAILED ",InpBacktestRunId);
    return MI_ExportTesterReport(InpBacktestRunId,InpDemoExecution,
                                 InpFastEMA,InpSlowEMA,InpATRPeriod,InpRiskPercent,
                                 InpDailyLossPercent,InpMaxLots,InpStopATR,
