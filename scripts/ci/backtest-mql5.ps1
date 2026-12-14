@@ -8,12 +8,14 @@ param(
     [Parameter(Mandatory)][string]$Symbol,
     [ValidatePattern('^[a-z0-9-]+$')][string]$Window='development',
     [ValidateSet('generated','real')][string]$TickModel='generated',
-    [string]$ResearchSpec
+    [string]$ResearchSpec,
+    [ValidateSet('EURUSD','XAUUSD')][string]$Canonical='EURUSD',
+    [string]$ComparisonSpec
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 if($Symbol -cnotmatch '^[A-Za-z0-9._#-]{1,63}$'){throw 'Invalid resolved symbol'}
-Write-Host "BACKTEST SYMBOL canonical=EURUSD actual=$Symbol"
+Write-Host "BACKTEST SYMBOL canonical=$Canonical actual=$Symbol"
 $ciCulture=[Globalization.CultureInfo]::InvariantCulture
 $investorPassword=[Environment]::GetEnvironmentVariable('MT5_INVESTOR_PASSWORD')
 if ([string]::IsNullOrWhiteSpace($investorPassword)) {throw 'BACKTEST_BLOCKED: missing investor access'}
@@ -21,7 +23,18 @@ $terminalExe=Join-Path $Portable 'terminal64.exe'
 $profiles=Join-Path $Portable 'MQL5/Profiles/Tester'
 $commonFiles=Join-Path $CommonRoot 'Files'
 New-Item -ItemType Directory -Force -Path $profiles,$commonFiles | Out-Null
-if($ResearchSpec){
+$spreadPoints=30
+$deviationPoints=10
+if($ComparisonSpec){
+    if($ResearchSpec -or $Window -cnotmatch '^compare-(historical|recent)$'){throw 'Invalid comparison mode'}
+    $plan=Get-Content -LiteralPath $ComparisonSpec -Raw | ConvertFrom-Json
+    if($plan.canonical -cne $Canonical -or $plan.symbol -cne $Symbol -or @($plan.windows).Count -ne 1 -or $plan.tick_model -cne $TickModel){throw 'Comparison spec does not match actual symbol or model'}
+    $spreadPoints=[int]$plan.spread_points
+    $deviationPoints=[int]$plan.deviation_points
+    if($spreadPoints -lt 1 -or $spreadPoints -gt 100000 -or $deviationPoints -lt 1 -or $deviationPoints -gt 100000){throw 'Invalid comparison quote limits'}
+    $out=Join-Path $Reports "runs/$Canonical/$TickModel/$Window"
+}elseif($ResearchSpec){
+    if($Canonical -ne 'EURUSD'){throw 'Existing research is EURUSD only'}
     if($TickModel -ne 'generated' -or $Window -cnotmatch '^wf-(train-0[12]|forward-0[12]|final)$'){
         throw 'Invalid research run configuration'
     }
@@ -29,6 +42,7 @@ if($ResearchSpec){
     if(@($plan.windows).Count -ne 1){throw 'Research spec must contain exactly one window'}
     $out=Join-Path $Reports "runs/$Window"
 }else{
+    if($Canonical -ne 'EURUSD'){throw 'Existing regression is EURUSD only'}
     if($Window -notin @('development','holdout-01','holdout-02','recent-coverage')){throw 'Invalid standard evaluation window'}
     $plan=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'evaluation-plan.json') -Raw | ConvertFrom-Json
     $out=if($TickModel -eq 'real'){Join-Path $Reports "real-ticks/$Window"}elseif($Window -eq 'development'){Join-Path $Reports 'backtests'}else{Join-Path $Reports "evaluation/$Window"}
@@ -69,7 +83,7 @@ $results=@()
 foreach($case in $cases) {
     $name=$case.name
     $id=[guid]::NewGuid().ToString('N')
-    $stem="marketiris-$Window-$TickModel-$name"
+    $stem="marketiris-$Canonical-$Window-$TickModel-$name"
     $auditPrefix=Join-Path $commonFiles "marketiris-audit-$id"
     $auditFiles=@(
         @{path="$auditPrefix-deals.csv";name='audit-deals.csv'},
@@ -94,8 +108,8 @@ InpDailyLossPercent=2.0
 InpMaxLots=0.1
 InpStopATR=2.0
 InpRewardRatio=2.0
-InpMaxSpreadPoints=30
-InpDeviationPoints=10
+InpMaxSpreadPoints=$spreadPoints
+InpDeviationPoints=$deviationPoints
 InpMaxSignalAgeSeconds=60
 InpMagic=20260101
 InpBacktestRunId=$id
@@ -220,8 +234,8 @@ ShutdownTerminal=1
        (Read-Number $row 'leverage') -ne 100 -or
        $row.server -ne $Demo.Server) {throw "Unexpected tester environment: $name"}
     $expected=@{execution=$case.execution;fast_ema=$case.fast;slow_ema=$case.slow;atr_period=14;
-        risk_pct=0.5;daily_pct=2;max_lots=0.1;stop_atr=2;reward=2;spread_points=30;
-        deviation_points=10;max_age_seconds=60;deposit=10000}
+        risk_pct=0.5;daily_pct=2;max_lots=0.1;stop_atr=2;reward=2;spread_points=$spreadPoints;
+        deviation_points=$deviationPoints;max_age_seconds=60;deposit=10000}
     foreach($key in $expected.Keys){
         if([Math]::Abs((Read-Number $row $key)-$expected[$key]) -gt 1e-8){
             throw "Tester ignored expected input $key in $name"
@@ -250,20 +264,21 @@ ShutdownTerminal=1
     if($case.execution -eq 0 -and ($trades -ne 0 -or $deals -ne 0 -or [Math]::Abs($net) -gt 0.000001)) {
         throw 'Signal-only mode unexpectedly traded'
     }
-    if($case.execution -eq 1 -and ($trades -lt 1 -or $deals -lt 2)) {
+    if($case.execution -eq 1 -and (-not $ComparisonSpec) -and ($trades -lt 1 -or $deals -lt 2)) {
         throw "Execution path not exercised: $name (zero completed trades)"
     }
     $pf=if($gl -lt 0){$gp/(-$gl)}else{$null}
     $winRate=if($trades -gt 0){100*$wins/$trades}else{$null}
     $results+= [pscustomobject]@{
         scenario=$name;window=$Window;window_role=$spec.role;run_id=$id;source_commit=$env:GITHUB_SHA;compiler_version=$CompilerVersion;
-        server=$row.server;canonical_symbol='EURUSD';symbol=$row.symbol;timeframe=$row.timeframe;currency=$row.currency;
+        server=$row.server;canonical_symbol=$Canonical;symbol=$row.symbol;timeframe=$row.timeframe;currency=$row.currency;
         from_requested=$from;to_requested_exclusive=$to;
         first_tick_server_time=[DateTimeOffset]::FromUnixTimeSeconds([long]$first).ToString('yyyy-MM-dd HH:mm:ss');
         last_tick_server_time=[DateTimeOffset]::FromUnixTimeSeconds([long]$last).ToString('yyyy-MM-dd HH:mm:ss');
         model=$modelName;execution_mode='no_delay';deposit=10000;leverage=100;
         execution_enabled=($case.execution -eq 1);fast_ema=$case.fast;slow_ema=$case.slow;
         risk_pct=0.5;daily_loss_pct=2;max_lots=0.1;stop_atr=2;reward_ratio=2;
+        spread_points=$spreadPoints;deviation_points=$deviationPoints;
         ticks=[long]$ticks;trades=[long]$trades;deals=[long]$deals;winning_trades=[long]$wins;
         losing_trades=[long]$losses;net_profit=$net;gross_profit=$gp;gross_loss=$gl;
         win_rate_pct=$winRate;profit_factor=$pf;expectancy=$exp;
