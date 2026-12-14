@@ -1,0 +1,26 @@
+# MVP-02E-06B — reversal-family discovery protocol
+
+Date: 2026-12-14. Base: 3f4a018ebe5e93639afdd620cc027c1aae9ef977. Scope: offline event study only, frozen before computing the new outcomes. Stop external Dukascopy qualification at SOURCE_CANDIDATE_IDENTIFIED (PR #24); use LiteFinance only. Four full months of native quote-minute coverage (August–November 2026) are available, not six. No change to 02F gates; no strategy, execution, risk, account, CI or broker configuration change.
+
+## Evidence and population
+
+Prior trend-continuation and pullback work did not establish a stable edge; 05A failed-breakout mean +0.0467 ATR (overlapping observations) suggests a weak reversal lead, not proof. Use the same 20 previously observed, nonoverlapping generated contexts and archive hashes in docs/MVP-02E-05B-02.md (12 05A windows/8 05B windows); 05A baseline context, paired signal-only used for equality check, 05B signal-only context. Check exact hashes, native run IDs, counts, actions, closed-bar availability, prior-20 high/low reconstruction, timestamp chronology, no calendar overlap. The eight 2022–23 and twelve 2024–26 windows are two descriptive development cohorts, not new independent OOS tests. The already observed matched generated/real 2026-11-02 to 2026-11-28 diagnostic from artifact 16768413631 is reported separately, never pooled, never counted twice. Direct native tick coverage from 06A is quality metadata, not event samples. A positive screen only authorizes another research proposal on the fully covered native tick months, not 06D. No prospective dates or 2024 Q4 reserve exposed.
+
+## Fixed definitions
+
+Use M15 closed bars t, H/L = extrema of preceding 20 observed closed bars (not t), native EMA20 and ATR14, all available as-of t close. Exclude first 20 bars per window and ambiguous both-edge events. Each family is evaluated independently; shared events are not independent samples and no combined filter is studied.
+
+1. Failed breakout: exact 05A definition. B(t)=+1 if close >= H and close > L; -1 if close <= L and close < H; otherwise zero. Fresh break at t-1 if B nonzero, differs from previous B, previous range reconstructed, adjacent time 900s. t adjacent to t-1 and closes strictly inside the ORIGINAL range H/L of t-1; direction opposite the break.
+2. Range-edge rejection: prior 20 close efficiency = abs(last-first)/sum(abs(consecutive close differences)), <=0.25 (zero denominator excluded); use only previous closed bars, no optimization. On t, low <= L and high < H and L < close <= midpoint => buy; high >= H and low > L and midpoint <= close < H => sell. No simultaneous edge touch; H>L required. Range is a mechanical proxy, not a full discretionary trading range.
+3. Mean reversion: z(t)=(close-EMA20)/ATR14; first threshold crossing z(t)>=2 and z(t-1)<2 => sell; z(t)<=-2 and z(t-1)>-2 => buy. Both ATR positive, t-1 adjacent and prior range reconstructed; no later confirmation or trend filter. No parameter tuning.
+4. EMA baseline: native BUY/SELL action on the same eligible bar universe. No selection by direction or calendar.
+
+## Measurement and screen
+
+Use 05B response methodology: entry/exit at nominal M15 close decision with READY positive bid/noncrossed ask and positive ATR, h=8 (2h), all forward timestamps 900s apart; buy=(future bid-entry ask)/entry ATR, sell=(entry bid-future ask)/entry ATR; raw side*(future bid-entry bid)/ATR; doubled-spread=raw-2*(raw-net). 1h/4h only descriptive separate horizons, no exit choice. For every family and window remove overlapping primary outcomes greedily by entry >= previous retained end. Retain all eligible events for availability check. Report counts, mean/median, positive share, bid-only MFE/MAE, both cohort means, per-window means, doubled-spread stress, EMA comparator. No commissions, swap, slippage, stop/target ordering, sizing or portfolio returns. These are responses, not trades.
+
+Screen each family separately: >=200 pooled retained events, >=100 in each cohort, >=8 each window; >=95% valid bars per window and >=85% eligible events per window; EMA nonempty each window. If adequate, require positive mean and better than EMA in EACH cohort, positive double-spread mean in EACH cohort, >=6/8 and >=9/12 positive windows respectively. Require pooled one-sided weekly-cluster bootstrap lower bound at 0.05/3 >0 (Bonferroni across the three family screens, 10,000 resamples, fixed seed 20261214; sample all calendar Monday–Sunday weeks per fixed window with replacement including zero-event weeks, sum counts/responses, <=5% undefined). Report descriptive 95% two-sided interval too; observed-data inference is approximate and does not repair earlier selection. Do not rank/select a family if none passes; inadequate sample is inconclusive, adequate but failed checks = do not advance. Real diagnostic is descriptive only, no promotion. Preserve thresholds regardless of results.
+
+## Status
+
+Protocol frozen before analysis; results pending. No new hypothesis is authorized for deployment. If no family passes, report all failed screens and stop rather than optimize these thresholds. Real-tick follow-up requires a separate protocol and a credible lead; independent prospective validation remains reserved.
