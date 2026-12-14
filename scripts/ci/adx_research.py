@@ -1,5 +1,6 @@
 """Preregistered single-factor H1 ADX25 experiment; no parameter selection."""
 import argparse
+import csv
 from pathlib import Path
 from collections import Counter
 
@@ -126,6 +127,11 @@ def report(root, instrument, commit):
             if row["research_adx"] is not enabled:
                 raise ValueError("Native filter input mismatch")
             directory = gold.run_dir(root,spec)/row["scenario"]
+            with (directory/"native-statistics.csv").open(encoding="utf-8-sig",newline="") as stream:
+                native_rows = list(csv.DictReader(stream,delimiter=";"))
+            if (len(native_rows) != 1 or native_rows[0]["run_id"] != row["run_id"] or
+                    native_rows[0]["research_adx"] != str(int(enabled))):
+                raise ValueError("Native filter echo differs from scenario")
             raw = csv_rows(directory/"signal-context.csv",ctx.FIELDS)
             fills = csv_rows(directory/"audit-fills.csv",FILL_FIELDS)
             counts = csv_rows(directory/"signal-context-counts.csv",ctx.COUNTS)
