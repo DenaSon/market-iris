@@ -97,6 +97,15 @@ foreach($case in $cases) {
             @{path="$auditPrefix-fills.csv";name='audit-fills.csv'},
             @{path="$auditPrefix-quotes.csv";name='audit-quotes.csv'}
         )
+        $researchContext=($Canonical -eq 'XAUUSD' -and [bool]$ComparisonSpec -and $Window -cmatch '^(wf-(train-0[12]|forward-0[12]|final)|gold-coverage)$')
+        if($researchContext){
+            $contextPrefix=Join-Path $commonFiles "marketiris-context-$id"
+            $auditFiles+=@(
+                @{path="$contextPrefix.csv";name='signal-context.csv'},
+                @{path="$contextPrefix-counts.csv";name='signal-context-counts.csv'}
+            )
+        }
+        $contextEnabled=if($researchContext){'true'}else{'false'}
         $caseDir=Join-Path $out $name
         New-Item -ItemType Directory -Force -Path $caseDir | Out-Null
         $marker=Join-Path $commonFiles "marketiris-backtest-$id.csv"
@@ -120,6 +129,7 @@ InpDeviationPoints=$deviationPoints
 InpMaxSignalAgeSeconds=60
 InpMagic=20260101
 InpBacktestRunId=$id
+InpResearchContext=$contextEnabled
 "@ | Set-Content -LiteralPath $preset -Encoding ascii
         Copy-Item $preset $caseDir
         $reportName="$stem.htm"
@@ -242,7 +252,7 @@ ShutdownTerminal=1
         }
         if($process.ExitCode -ne 0){throw "Strategy Tester exited unsuccessfully: $name code=$($process.ExitCode)"}
         foreach($audit in $auditFiles){
-            if(-not (Test-Path -LiteralPath $audit.path)){throw "Missing native cost audit: $($audit.name) in $Window/$TickModel/$name"}
+            if(-not (Test-Path -LiteralPath $audit.path)){throw "Missing native audit/context evidence: $($audit.name) in $Window/$TickModel/$name"}
         }
         $rows=@(Import-Csv -LiteralPath $marker -Delimiter ';')
         if($rows.Count -ne 1) {throw "Expected exactly one native result: $name"}

@@ -7,6 +7,9 @@ on:
     paths:
       - '.github/workflows/gold-research.yml'
       - 'scripts/ci/gold_research.py'
+      - 'mql5/**'
+      - 'scripts/ci/signal_context.py'
+      - 'scripts/ci/test_signal_context.py'
       - 'scripts/ci/loss_analysis.py'
       - 'scripts/ci/test_loss_analysis.py'
       - 'scripts/ci/test_gold_research.py'
@@ -66,6 +69,9 @@ jobs:
       - name: Test post-hoc loss diagnosis offline
         shell: pwsh
         run: py -3.12 -B -m unittest discover -s scripts/ci -p 'test_loss_analysis.py' -v
+      - name: Test observational signal context validation offline
+        shell: pwsh
+        run: py -3.12 -B -m unittest discover -s scripts/ci -p 'test_signal_context.py' -v
       - name: Prepare isolated read-only symbol discovery adapter
         shell: pwsh
         run: |
@@ -79,6 +85,20 @@ jobs:
         env:
           MT5_INVESTOR_PASSWORD: ${{ secrets.MT5_PASSWORD }}
         run: ./scripts/ci/verify-broker.ps1 -Mode goldresearch
+      - name: Validate closed-bar signal context and execution linkage
+        shell: pwsh
+        run: |
+          py -3.12 -B scripts/ci/signal_context.py --reports ci-artifacts/goldresearch --out ci-artifacts/gold-signal-context --commit $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'Gold signal context validation failed' }
+          Get-Content -LiteralPath 'ci-artifacts/gold-signal-context/signal-context-summary.md' | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+      - name: Upload gold signal context summary
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mql5-gold-signal-context
+          path: ci-artifacts/gold-signal-context/
+          if-no-files-found: warn
+          retention-days: 7
       - name: Reconcile completed positions and analyze losses
         shell: pwsh
         run: |

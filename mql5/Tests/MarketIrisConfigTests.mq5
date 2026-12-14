@@ -168,6 +168,44 @@ void MI_TestRisk(int &failures)
    ledger.Close();
 }
 
+void MI_TestSignalContext(int &failures)
+{
+   MqlRates rates[];
+   SMIContextFeatures f;
+   MI_Fixture(rates,MI_CONTEXT_BARS,100.0);
+   bool ok=MI_ContextFeatures(rates,f);
+   MI_Expect(ok && MathAbs(f.ema-100)<1e-8 && f.adx==0 && f.plus_di==0 && f.minus_di==0,
+             "context_flat_market",failures);
+   for(int i=0;i<ArraySize(rates);i++)
+   {
+      rates[i].open=100+i;rates[i].close=100+i;
+      rates[i].high=101+i;rates[i].low=99+i;
+   }
+   ok=MI_ContextFeatures(rates,f);
+   MI_Expect(ok && MathAbs(f.adx-100)<1e-8 && f.plus_di>0 && f.minus_di==0 && f.ema>f.ema_previous,
+             "context_rising_market",failures);
+   MI_Expect(ok && f.prior_high==169 && f.high==170 && f.prior_low==148,
+             "context_prior_range_excludes_signal_bar",failures);
+   for(int i=0;i<ArraySize(rates);i++)
+   {
+      rates[i].open=200-i;rates[i].close=200-i;
+      rates[i].high=201-i;rates[i].low=199-i;
+   }
+   ok=MI_ContextFeatures(rates,f);
+   MI_Expect(ok && MathAbs(f.adx-100)<1e-8 && f.minus_di>0 && f.plus_di==0 && f.ema<f.ema_previous,
+             "context_falling_market",failures);
+   rates[MI_CONTEXT_BARS-1].time=rates[MI_CONTEXT_BARS-2].time;
+   MI_Expect(!MI_ContextFeatures(rates,f),"context_reject_duplicate_bar",failures);
+   ArrayResize(rates,MI_CONTEXT_BARS-1);
+   MI_Expect(!MI_ContextFeatures(rates,f),"context_reject_short_history",failures);
+   MI_Expect(MI_ContextClosed(3600,3600,7200) && !MI_ContextClosed(3600,3600,7199) &&
+             !MI_ContextClosed(7200,3600,7199),"context_reject_forming_or_future_bar",failures);
+   MI_ContextStart("test",true);
+   MI_Expect(!mi_context_enabled && mi_context_file==INVALID_HANDLE,
+             "context_disabled_outside_tester",failures);
+   MI_ContextClose();
+}
+
 void OnStart()
 {
    int failures = 0;
@@ -211,8 +249,9 @@ void OnStart()
 
    MI_TestSignals(failures);
    MI_TestRisk(failures);
+   MI_TestSignalContext(failures);
 
-   string summary = StringFormat("SUMMARY total=68 failed=%d", failures);
+   string summary = StringFormat("SUMMARY total=76 failed=%d", failures);
    Print("[MarketIrisTest] ", summary);
    int handle = FileOpen("marketiris-test-result.txt", FILE_WRITE | FILE_TXT | FILE_ANSI);
    if(handle == INVALID_HANDLE)

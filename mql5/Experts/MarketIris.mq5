@@ -22,6 +22,7 @@ input int InpDeviationPoints = 10;
 input int InpMaxSignalAgeSeconds = 60;
 input ulong InpMagic = 20260101;
 input string InpBacktestRunId = ""; // Optional local tester-only report identifier.
+input bool InpResearchContext = false; // Observational, non-optimization tester only.
 
 CMarketIrisApp g_app;
 long g_tester_ticks=0;
@@ -36,6 +37,7 @@ int OnInit()
    g_last_tick=0;
    if(MQLInfoInteger(MQL_TESTER) && InpBacktestRunId!="" && !MI_ValidRunId(InpBacktestRunId))
       return INIT_PARAMETERS_INCORRECT;
+   MI_ContextStart(InpBacktestRunId,InpResearchContext);
    return g_app.Start(_Symbol, _Period, InpTimeframe, InpLogFirstTick,
                       InpFastEMA, InpSlowEMA, InpATRPeriod,
                       InpDemoExecution,InpRiskPercent,InpDailyLossPercent,InpMaxLots,
@@ -59,6 +61,7 @@ void OnTick()
 void OnDeinit(const int reason)
 {
    g_app.Stop(reason);
+   MI_ContextClose();
 }
 
 double OnTester()
@@ -66,6 +69,8 @@ double OnTester()
    if(MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_OPTIMIZATION) &&
       MI_ValidRunId(InpBacktestRunId) && !MI_AuditExport(InpBacktestRunId))
       Print("[MarketIris] TESTER_AUDIT_EXPORT_FAILED ",InpBacktestRunId);
+   if(!MI_ContextExport(InpBacktestRunId))
+      Print("[MarketIris] TESTER_CONTEXT_EXPORT_FAILED ",InpBacktestRunId);
    return MI_ExportTesterReport(InpBacktestRunId,InpDemoExecution,
                                 InpFastEMA,InpSlowEMA,InpATRPeriod,InpRiskPercent,
                                 InpDailyLossPercent,InpMaxLots,InpStopATR,
