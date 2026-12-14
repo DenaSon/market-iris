@@ -64,7 +64,7 @@ def main():
                 {"name": s.name, "base": s.currency_base, "quote": s.currency_profit,
                  "custom": s.custom, "trade_mode": s.trade_mode,
                  "calc_mode": s.trade_calc_mode, "contract_size": s.trade_contract_size,
-                 "eligible": eligible(s, base, quote)}
+                 "eligible": eligible(s, base, quote, server=args.server)}
                 for s in sorted(matches, key=lambda s: s.name)
             ],
         }
@@ -72,11 +72,11 @@ def main():
         print(f"SYMBOL CATALOG total={len(symbols)} pair_matches={len(matches)}", flush=True)
         for candidate in catalog["matches"]:
             print("SYMBOL CANDIDATE " + json.dumps(candidate), flush=True)
-        chosen = resolve_symbol(symbols, base, quote, args.preferred)
+        chosen = resolve_symbol(symbols, base, quote, args.preferred, server=args.server)
         if not mt5.symbol_select(chosen.name, True):
             raise RuntimeError(f"SYMBOL_SELECT_FAILED code={mt5.last_error()[0]}")
         confirmed = mt5.symbol_info(chosen.name)
-        if confirmed is None or not confirmed.select or not eligible(confirmed, base, quote):
+        if confirmed is None or not confirmed.select or not eligible(confirmed, base, quote, server=args.server):
             raise RuntimeError("SYMBOL_SELECTION_NOT_CONFIRMED")
         account = mt5.account_info()
         terminal = mt5.terminal_info()
@@ -106,6 +106,11 @@ def main():
             "schema": 1, "canonical": args.canonical, "symbol": chosen.name,
             "server": args.server, "common_path": terminal.commondata_path,
             "data_path": terminal.data_path, "properties": properties,
+            "identity": {
+                "currency_base": confirmed.currency_base,
+                "currency_profit": confirmed.currency_profit,
+                "custom": confirmed.custom, "trade_mode": confirmed.trade_mode,
+            },
         })
         print(f"SYMBOL RESOLUTION PASS canonical={args.canonical} actual={chosen.name}", flush=True)
     finally:
