@@ -6,6 +6,7 @@ from pathlib import Path
 from datetime import date
 from types import SimpleNamespace
 import data_audit as a
+import market_structure as s
 
 
 def row(day,bars=100,ticks=200,covered=100,valid=200,**changes):
@@ -116,6 +117,103 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(result["equal_tick_timestamps"],1)
         self.assertEqual(result["largest_internal_gap_seconds"],60)
         self.assertFalse(a.summarize([result])["quality_screen"])
+
+
+class StructureTests(unittest.TestCase):
+    def bars(self,closes,start=0):
+        return [s.Bar(start+i*900,c,c+.5,c-.5,c) for i,c in enumerate(closes)]
+
+    def test_efficiency_and_frozen_boundaries(self):
+        self.assertEqual(s.efficiency([100,101,100,101,100]),0)
+        self.assertEqual(s.efficiency([100,101,102]),1)
+        self.assertEqual(s.efficiency([100,100]),0)
+        self.assertEqual([s.classify(x) for x in (.25,.2501,.4499,.45)],
+                         ["range","transition","transition","trend"])
+        self.assertEqual([s.volatility(x) for x in (.74,.75,1.25,1.26)],
+                         ["contracting","stable","stable","expanding"])
+
+    def test_features_use_only_closed_history_and_reset_gaps(self):
+        bars=self.bars([100+i for i in range(50)])
+        full=s.features(bars)
+        self.assertIsNone(full[19])
+        self.assertEqual(full[20]["state"],"trend")
+        self.assertEqual(full[20]["direction"],1)
+        self.assertIsNone(full[39]["volatility"])
+        self.assertEqual(full[40]["volatility"],"stable")
+        self.assertEqual(full[:25],s.features(bars[:25]))
+        broken=bars[:25]+self.bars([200+i for i in range(25)],start=bars[24].t+1800)
+        f=s.features(broken)
+        self.assertIsNone(f[44])
+        self.assertEqual(f[45]["state"],"trend")
+        zigzag=self.bars([100+i%2 for i in range(30)])
+        self.assertEqual(s.features(zigzag)[20]["state"],"range")
+
+    def test_complete_minutes_and_actual_quotes(self):
+        minutes=[s.Minute(i*60,100.,101.,99.,100.,i*60000+20,100.,100.2) for i in range(45) if i!=17]
+        bars,quotes,partial=s.complete_bars(minutes)
+        self.assertEqual([b.t for b in bars],[0,1800])
+        self.assertEqual(partial,1)
+        self.assertNotIn(17*60,quotes)
+
+    def test_response_spreads_and_no_future_gap_or_quote(self):
+        bars=self.bars([100+i for i in range(35)])
+        f=s.features(bars)[20]
+        e=bars[20].t+900
+        z=e+7200
+        quotes={e:s.Minute(e,120,120,120,120,e*1000+100,120,120.2),
+                z:s.Minute(z,128,128,128,128,z*1000+500,128,128.3)}
+        out=s.quote_response(bars,quotes,20,f)
+        self.assertAlmostEqual(out["raw"],8/f["scale"])
+        self.assertAlmostEqual(out["continuation"],7.8/f["scale"])
+        self.assertAlmostEqual(out["reversal"],-8.3/f["scale"])
+        self.assertAlmostEqual(out["continuation_stress"],7.6/f["scale"])
+        self.assertAlmostEqual(out["reversal_stress"],-8.6/f["scale"])
+        self.assertEqual(out["entry_delay_ms"],100)
+        self.assertEqual(out["exit_delay_ms"],500)
+        self.assertIsNone(s.quote_response(bars,{e:quotes[e]},20,f))
+        self.assertIsNone(s.quote_response(bars[:24]+bars[25:],quotes,20,f))
+
+    def test_cross_state_nonoverlap_and_month_reset(self):
+        data=[dict(entry=0,end=8,state="trend"),dict(entry=4,end=12,state="range"),
+              dict(entry=8,end=16,state="transition")]
+        self.assertEqual([x["state"] for x in s.nonoverlap(data)],["trend","transition"])
+        rows=[dict(month="a",t=0,state="trend",direction=1,efficiency=.8,volatility=None),
+              dict(month="a",t=900,state="range",direction=1,efficiency=.1,volatility="stable"),
+              dict(month="b",t=1800,state="range",direction=-1,efficiency=.1,volatility="stable")]
+        stats=s.state_stats(rows)
+        self.assertEqual(stats["states"]["trend"]["transitions"]["range"],1)
+        self.assertEqual(stats["states"]["range"]["transitions"]["range"],0)
+        self.assertEqual(stats["states"]["range"]["runs"],2)
+
+    def test_strict_gate_and_no_holdout_promotion(self):
+        c=s.Collector()
+        self.assertEqual(len(list(s.expected_dates())),122)
+        c.seen=set(s.expected_dates())
+        summary={m:dict(quality_screen=True,bars=0,covered_minutes=0,ohlc_compared=0,ohlc_matching=0,
+                        ticks=0,valid_ticks=0,tick_only_minutes=0) for m in s.MONTHS}
+        result=c.finalize(summary)
+        self.assertEqual(result["status"],"DATA_INADEQUATE")
+        self.assertIsNone(result["pooled"])
+        self.assertFalse(result["holdout_approved"])
+        c.seen.pop()
+        with self.assertRaises(ValueError):
+            c.finalize(summary)
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"),"native adapter dependency installed on Windows")
+    def test_native_minute_first_quote(self):
+        import numpy as np
+        d=date(2026,8,3)
+        t=int(a.day_bounds(d)[0].timestamp())
+        bars=np.array([(t,100.,101.,100.,101.),(t+60,102.,102.,102.,102.)],
+                      dtype=[("time","i8"),("open","f8"),("high","f8"),("low","f8"),("close","f8")])
+        ticks=np.array([(t*1000+100,100.,100.2),(t*1000+500,101.,101.2),
+                        ((t+60)*1000+25,102.,102.2)],
+                       dtype=[("time_msc","i8"),("bid","f8"),("ask","f8")])
+        row=a.describe_day(d,bars,ticks,point=.01)
+        self.assertTrue(s.native_day_ok(row))
+        minutes=s.native_minutes(bars,ticks)
+        self.assertEqual((minutes[0].bid,minutes[0].close,minutes[1].quote_msc),(100.,101.,(t+60)*1000+25))
+        self.assertFalse(s.native_day_ok({**row,"ohlc_matching":1}))
 
 
 if __name__=="__main__":
