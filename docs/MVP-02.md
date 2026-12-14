@@ -11,6 +11,7 @@ Before developing Laravel, Telegram, dashboards or runtime AI, establish a credi
 - MVP-02B: merged (PR #6, commit 793935f). CI run 23 passed 127 software checks and 24 native runs, including cost reconciliation and three verified recent real-mode comparisons.
 - MVP-02C: merged (PR #7, commit fad5a7a). Run 26 passed 144 software checks and 43 native runs. The first selected EMA 12/26 lost USD 76.10 in forward evaluation; no candidate qualified for the second fold or final selection. The engine correctly abstained. Persistent profitability is not established.
 - MVP-02E-00: merged (PR #10, commit f8f0879). The 18-run matched comparison passed, with six positive active gold cases and six negative active EUR/USD cases. Real-mode replay was verified for the recent diagnostic; not full-history validation. See [comparison](MVP-02E-00.md).
+- MVP-02E-01: merged (PR #11, aabbee8); all 25 gold research runs and the November real-mode diagnostic passed technical evidence checks, but the 93 selected generated evaluation trades lost USD 692.15 across independent accounts. No candidate promoted.
 - Older real-tick history remains unavailable in the previously tested 2025 windows; generated fallback is not real-tick validation. Demo execution and sustained positive performance remain unproven.
 
 ## CI foundation
@@ -34,7 +35,7 @@ The initial 02D operational smoke is not a substitute for the extended 02F forwa
 | --- | --- | --- |
 | 02E-00 | Compare instruments (merged). | Choose the primary research focus based on matched cost-audited evidence. |
 | 02E-01 | [Extended gold research](MVP-02E-01.md). | Lock training-only choices; evaluate broader historical intervals and separate real-mode evidence. |
-| 02E-02 | Analyze losing trades and rejected signals. | Identify regimes, hours, spread, volatility and recurring loss patterns before changing rules. |
+| 02E-02 | [Analyze losing trades and rejected signals](MVP-02E-02.md). | Identify regimes, hours, spread, volatility and recurring loss patterns before changing rules. |
 | 02E-03 | Test simple entry filters individually. | ADX, higher-timeframe closed-bar confirmation, volatility and session filters, one at a time. |
 | 02E-04 | Test separate alternative strategies if justified. | Mean reversion and breakout; consider a simple regime selector only if independently validated candidates merit combination. |
 
