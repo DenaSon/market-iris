@@ -41,7 +41,12 @@ try{
     $watch=[Diagnostics.Stopwatch]::StartNew()
     $heartbeat=-15
     $consecutive=0
-    while($watch.Elapsed.TotalSeconds -lt 120){
+    # Run 39 and both research jobs saw delayed journal synchronization
+    # after temporary broker service unavailability. Keep the same strict
+    # readiness predicate and three consecutive observations; extend only
+    # the bounded time available for the native connection to settle.
+    $authorizationTimeoutSeconds=240
+    while($watch.Elapsed.TotalSeconds -lt $authorizationTimeoutSeconds){
         if($process.HasExited){throw "BROKER_TERMINAL_EXITED: $($process.ExitCode)"}
         $state=Get-BrokerJournalState -Lines @(Read-BrokerJournal -Root $logRoot) -Login $Demo.Login -Server $Demo.Server
         if($state.ready){$consecutive++}else{$consecutive=0}
@@ -52,7 +57,10 @@ try{
         }
         Start-Sleep -Seconds 2
     }
-    if($consecutive -lt 3){throw 'BROKER_AUTHORIZATION_NOT_CONFIRMED'}
+    if($consecutive -lt 3){
+        Write-Host "BROKER AUTHORIZATION TIMEOUT elapsed=$([int]$watch.Elapsed.TotalSeconds)s authorized=$($state.authorized) synchronized=$($state.synchronized) investor=$($state.investor) consecutive=$consecutive"
+        throw 'BROKER_AUTHORIZATION_NOT_CONFIRMED'
+    }
     Write-Host 'BROKER CONNECTION PASS: expected demo login and server, synchronized account, investor-only access'
     $evidence=[ordered]@{
         authorized=$state.authorized

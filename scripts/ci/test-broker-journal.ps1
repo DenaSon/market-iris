@@ -20,7 +20,14 @@ $cases=@(
     @{name='disconnect';lines=@($ok+(Record "'$login': disconnected from $server"));expected=$false},
     @{name='reconnect-needs-evidence';lines=@($ok+$auth);expected=$false},
     @{name='invalid-account';lines=@($ok+(Record "'$login': authorization failed (invalid account)"));expected=$false},
-    @{name='enabled-trading';lines=@($ok+(Record "'$login': trading has been enabled"));expected=$false}
+    @{name='enabled-trading';lines=@($ok+(Record "'$login': trading has been enabled"));expected=$false},
+    @{name='service-unavailable-resets';lines=@($ok+(Record "'$login': authorization on $server failed (Service is not available)"));expected=$false},
+    @{name='named-connection-lost-resets';lines=@($ok+(Record "'$login': connection to $server lost"));expected=$false},
+    @{name='lost-connection-no-reauth';lines=@($ok+(Record "'$login': connection to $server lost")+$sync+$investor);expected=$false},
+    # Wrap the first record in an array before concatenating: a scalar
+    # string on the left of + would coerce the other journal rows to text.
+    @{name='service-recovery-fresh-evidence';lines=(@((Record "'$login': authorization on $server failed (Service is not available)"))+$ok);expected=$true},
+    @{name='reconnect-fresh-evidence';lines=@($ok+(Record "'$login': connection to $server lost")+$ok);expected=$true}
 )
 foreach($case in $cases){
     $state=Get-BrokerJournalState -Lines $case.lines -Login $login -Server $server

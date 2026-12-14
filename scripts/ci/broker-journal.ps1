@@ -15,7 +15,7 @@ function Get-BrokerJournalState {
             $auth=($Matches[1] -ceq $Server)
             $sync=$false
             $investor=$false
-        }elseif($body -match '(?i)disconnected|authorization failed|invalid account|not authorized|connection lost'){
+        }elseif($body -match '(?i)disconnected|authorization(?: on .+?)? failed|invalid account|not authorized|connection(?: to .+?)? lost'){
             $auth=$false
             $sync=$false
             $investor=$false

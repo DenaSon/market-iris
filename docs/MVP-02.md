@@ -10,6 +10,7 @@ Before developing Laravel, Telegram, dashboards or runtime AI, establish a credi
 - MVP-02A: merged (PR #5); initial frozen three-window evaluation.
 - MVP-02B: merged (PR #6, commit 793935f). CI run 23 passed 127 software checks and 24 native runs, including cost reconciliation and three verified recent real-mode comparisons.
 - MVP-02C: merged (PR #7, commit fad5a7a). Run 26 passed 144 software checks and 43 native runs. The first selected EMA 12/26 lost USD 76.10 in forward evaluation; no candidate qualified for the second fold or final selection. The engine correctly abstained. Persistent profitability is not established.
+- MVP-02E-00: merged (PR #10, commit f8f0879). The 18-run matched comparison passed, with six positive active gold cases and six negative active EUR/USD cases. Real-mode replay was verified for the recent diagnostic; not full-history validation. See [comparison](MVP-02E-00.md).
 - Older real-tick history remains unavailable in the previously tested 2025 windows; generated fallback is not real-tick validation. Demo execution and sustained positive performance remain unproven.
 
 ## CI foundation
@@ -21,8 +22,8 @@ CI-02 is a small engineering increment before symbol expansion: documentation-on
 | Increment | Scope | Deliverable |
 | --- | --- | --- |
 | 02C | Locked training-only selection, forward folds and final evaluation. | Review completed CI and frozen selection reports; do not promote a candidate merely because CI passes. |
-| 02D | Dedicated operational demo smoke. | Verify actual demo fills/rejections, SL/TP, state persistence and restart, disconnect/reconnect, stale signals, duplicate intents and fail-closed uncertain submissions. |
-| 02E | Small strategy experiments. | Loss diagnosis first; add one testable rule or alternative strategy at a time. |
+| 02E | Extended gold research, loss diagnosis and small strategy experiments. | Validate the baseline before changing rules; add one testable rule or alternative strategy at a time. |
+| 02D | Dedicated operational demo smoke (before 02F). | Verify actual demo fills/rejections, SL/TP, state persistence and restart, disconnect/reconnect, stale signals, duplicate intents and fail-closed uncertain submissions. |
 | 02F | Final strategy validation. | Freeze the candidate; collect independent after-cost real-tick and forward-demo evidence, stress tests and explicit acceptance decision. |
 
 The initial 02D operational smoke is not a substitute for the extended 02F forward-demo performance study.
@@ -31,17 +32,15 @@ The initial 02D operational smoke is not a substitute for the extended 02F forwa
 
 | Step | Experiment | Purpose |
 | --- | --- | --- |
-| 02E-01 | Analyze losing trades and rejected signals. | Identify regimes, hours, spread, volatility and recurring loss patterns before changing rules. |
-| 02E-02 | ADX trend-strength filter. | Test whether weak-trend EMA entries can be excluded beneficially. |
-| 02E-03 | Higher-timeframe trend confirmation. | Test one simple, closed-bar confirmation rule without look-ahead. |
-| 02E-04 | Volatility and session filters. | Evaluate one condition at a time against the unchanged comparator. |
-| 02E-05 | Mean-reversion candidate. | Test a separate simple rule for suitable non-trending markets. |
-| 02E-06 | Breakout candidate. | Test a separate simple rule for range expansion. |
-| 02E-07 | Market-regime selection. | Only if independent candidates merit combination, test a simple deterministic selector with a no-trade option. |
+| 02E-00 | Compare instruments (merged). | Choose the primary research focus based on matched cost-audited evidence. |
+| 02E-01 | [Extended gold research](MVP-02E-01.md). | Lock training-only choices; evaluate broader historical intervals and separate real-mode evidence. |
+| 02E-02 | Analyze losing trades and rejected signals. | Identify regimes, hours, spread, volatility and recurring loss patterns before changing rules. |
+| 02E-03 | Test simple entry filters individually. | ADX, higher-timeframe closed-bar confirmation, volatility and session filters, one at a time. |
+| 02E-04 | Test separate alternative strategies if justified. | Mean reversion and breakout; consider a simple regime selector only if independently validated candidates merit combination. |
 
 These are planned experiments, not pre-approved trading rules. Do not implement all filters at once. Each step needs a frozen baseline, hypothesis, cost-consistent matched comparisons, chronological development and independent evaluation, and documented retain/reject reasoning. Reject additions without meaningful reproducible improvement. Avoid selection based solely on the most favorable observed outcome. No repeated tuning on the final interval.
 
-Keep EUR/USD as the initial research instrument, use the existing MQL5 core and independent risk engine, and reuse existing native CI/reporting. Do not create additional services, a plugin framework, unnecessary abstractions or an AI dependency for these experiments.
+Use XAU/USD as the primary research instrument and retain EUR/USD as the regression comparator, use the existing MQL5 core and independent risk engine, and reuse existing native CI/reporting. Do not create additional services, a plugin framework, unnecessary abstractions or an AI dependency for these experiments.
 
 ## MVP-02F — mandatory acceptance before MVP-03
 
