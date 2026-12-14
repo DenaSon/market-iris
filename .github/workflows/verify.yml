@@ -31,6 +31,7 @@ jobs:
       comparison: ${{ steps.route.outputs.comparison }}
       regime: ${{ steps.route.outputs.regime }}
       breakout: ${{ steps.route.outputs.breakout }}
+      pullback: ${{ steps.route.outputs.pullback }}
       reuse_run: ${{ steps.route.outputs.reuse_run }}
     steps:
       - name: Checkout tested revision with complete history
@@ -159,9 +160,17 @@ jobs:
     secrets:
       MT5_PASSWORD: ${{ secrets.MT5_PASSWORD }}
 
+  pullback:
+    name: pullback
+    needs: [classify, offline, verify]
+    if: always() && needs.classify.result == 'success' && needs.offline.result == 'success' && (needs.verify.result == 'success' || (needs.classify.outputs.mode == 'offline' && needs.verify.result == 'skipped')) && needs.classify.outputs.pullback == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    uses: ./.github/workflows/pullback-research.yml
+    secrets:
+      MT5_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+
   integration:
     name: integration
-    needs: [classify, docs, offline, verify, research, gold, adx, comparison, regime, breakout]
+    needs: [classify, docs, offline, verify, research, gold, adx, comparison, regime, breakout, pullback]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -179,6 +188,7 @@ jobs:
           CI_COMPARISON: ${{ needs.classify.outputs.comparison }}
           CI_REGIME: ${{ needs.classify.outputs.regime }}
           CI_BREAKOUT: ${{ needs.classify.outputs.breakout }}
+          CI_PULLBACK: ${{ needs.classify.outputs.pullback }}
           CI_REUSE_RUN: ${{ needs.classify.outputs.reuse_run }}
           CLASSIFY_RESULT: ${{ needs.classify.result }}
           DOCS_RESULT: ${{ needs.docs.result }}
@@ -190,6 +200,7 @@ jobs:
           COMPARISON_RESULT: ${{ needs.comparison.result }}
           REGIME_RESULT: ${{ needs.regime.result }}
           BREAKOUT_RESULT: ${{ needs.breakout.result }}
+          PULLBACK_RESULT: ${{ needs.pullback.result }}
           CI_PROOF_TRUSTED: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
           CI_PR_BASE: ${{ github.event.pull_request.base.sha || '' }}
           CI_PR_HEAD: ${{ github.event.pull_request.head.sha || '' }}

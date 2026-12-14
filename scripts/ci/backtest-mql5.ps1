@@ -27,6 +27,7 @@ New-Item -ItemType Directory -Force -Path $profiles,$commonFiles | Out-Null
 $adxResearch=$false
 $regimeResearch=$false
 $breakoutResearch=$false
+$pullbackObservation=$false
 $spreadPoints=30
 $deviationPoints=10
 if($ComparisonSpec){
@@ -36,7 +37,8 @@ if($ComparisonSpec){
     $adxResearch=($Canonical -eq 'XAUUSD' -and (($TickModel -eq 'generated' -and $Window -cmatch '^adx-eval-0[123]$') -or $Window -ceq 'adx-coverage'))
     $regimeResearch=($Canonical -eq 'XAUUSD' -and $Window -cmatch '^regime-eval-0[123]$')
     $breakoutResearch=($Canonical -eq 'XAUUSD' -and (($TickModel -eq 'generated' -and $Window -cmatch '^breakout-eval-0[123]$') -or $Window -ceq 'breakout-coverage'))
-    if($ResearchSpec -or ($Window -cnotmatch '^compare-(historical|recent)$' -and -not $goldResearch -and -not $adxResearch -and -not $regimeResearch -and -not $breakoutResearch)){throw 'Invalid comparison mode'}
+    $pullbackObservation=($Canonical -eq 'XAUUSD' -and (($TickModel -eq 'generated' -and $Window -cmatch '^pullback-eval-0[1-8]$') -or $Window -ceq 'pullback-coverage'))
+    if($ResearchSpec -or ($Window -cnotmatch '^compare-(historical|recent)$' -and -not $goldResearch -and -not $adxResearch -and -not $regimeResearch -and -not $breakoutResearch -and -not $pullbackObservation)){throw 'Invalid comparison mode'}
     $plan=Get-Content -LiteralPath $ComparisonSpec -Raw | ConvertFrom-Json
     if($plan.canonical -cne $Canonical -or $plan.symbol -cne $Symbol -or @($plan.windows).Count -ne 1 -or $plan.tick_model -cne $TickModel){throw 'Comparison spec does not match actual symbol or model'}
     $spreadPoints=[int]$plan.spread_points
@@ -70,9 +72,12 @@ $start=[DateTimeOffset]::ParseExact($from,'yyyy.MM.dd',$ciCulture,[Globalization
 $end=[DateTimeOffset]::ParseExact($to,'yyyy.MM.dd',$ciCulture,[Globalization.DateTimeStyles]::AssumeUniversal).ToUnixTimeSeconds()
 if($start -ge $end){throw 'Invalid evaluation dates'}
 $cases=@($plan.scenarios)
-$expectedCount=if($regimeResearch){2}elseif(($ResearchSpec -or ($ComparisonSpec -and $Canonical -eq 'XAUUSD')) -and $Window -match '^wf-train-'){5}else{3}
+$expectedCount=if($pullbackObservation){1}elseif($regimeResearch){2}elseif(($ResearchSpec -or ($ComparisonSpec -and $Canonical -eq 'XAUUSD')) -and $Window -match '^wf-train-'){5}else{3}
 if($cases.Count -ne $expectedCount){throw 'Invalid evaluation scenario count'}
 if($cases[0].name -ne 'signal-only' -or $cases[0].execution -ne 0){throw 'Missing inactive control'}
+if($pullbackObservation){
+    if($cases[0].name -cne 'signal-only' -or $cases[0].execution -ne 0 -or $cases[0].fast -ne 9 -or $cases[0].slow -ne 21){throw 'Invalid read-only pullback observation case'}
+}
 if($adxResearch){
     $expectedNames=@('signal-only','baseline','adx25')
     for($i=0;$i -lt 3;$i++){
@@ -125,7 +130,7 @@ foreach($case in $cases) {
             @{path="$auditPrefix-quotes.csv";name='audit-quotes.csv'}
         )
         $researchContext=($Canonical -eq 'XAUUSD' -and [bool]$ComparisonSpec -and $Window -cmatch '^(wf-(train-0[12]|forward-0[12]|final)|gold-coverage)$')
-        $researchContext=($researchContext -or $adxResearch -or $regimeResearch -or $breakoutResearch)
+        $researchContext=($researchContext -or $adxResearch -or $regimeResearch -or $breakoutResearch -or $pullbackObservation)
         $adxEnabled=($adxResearch -and $name -ceq 'adx25')
         $adxInput=if($adxEnabled){'true'}else{'false'}
         $breakoutEnabled=($breakoutResearch -and $name -ceq 'breakout20')
