@@ -24,6 +24,7 @@ private:
          return;
       m_warning_bar = bar_time;
       m_warning_reason = reason;
+      MI_ContextPending();
       MI_Log("WARN", "DATA_PENDING", m_config.symbol, m_config.timeframe, reason);
    }
 
@@ -114,7 +115,9 @@ public:
                           signal.id, MI_ActionName(signal.action), signal.reason,
                           (long)signal.bar_time, signal.close_price, signal.fast_ema,
                           signal.slow_ema, signal.atr));
+      MI_ContextBegin(m_config,signal,m_risk.demo_execution);
       m_execution.Process(m_config,m_risk,signal);
+      MI_ContextRecord(m_config,signal,rates);
    }
 
    void Stop(const int reason)
