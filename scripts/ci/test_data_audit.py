@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from datetime import date
+from types import SimpleNamespace
 import data_audit as a
 
 
@@ -22,6 +23,11 @@ class AuditTests(unittest.TestCase):
         x,y=a.day_bounds(date(2024,10,1))
         self.assertEqual((y-x).total_seconds(),86400)
         self.assertEqual(x.utcoffset().total_seconds(),0)
+
+    def test_effective_terminal_limit(self):
+        self.assertEqual(a.require_maxbars(SimpleNamespace(maxbars=1000000)),1000000)
+        with self.assertRaisesRegex(RuntimeError,"MAXBARS_NOT_APPLIED"):
+            a.require_maxbars(SimpleNamespace(maxbars=100000))
 
     def test_quality_and_missing_ticks(self):
         self.assertTrue(a.summarize([row("2024-10-01")])["quality_screen"])
@@ -70,6 +76,31 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(restored["periods"],payload["periods"])
         with self.assertRaises(ValueError):
             a.final_payload({**lock,"verdict":"unexpected"},rows)
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"),"native adapter dependency installed on Windows")
+    def test_tick_ohlc_reconstruction(self):
+        import numpy as np
+        d=date(2024,10,1)
+        t=int(a.day_bounds(d)[0].timestamp())
+        bars=np.array([(t,100.,102.,99.,101.),(t+60,101.,101.,101.,101.),
+                       (t+120,102.,104.,102.,103.)],
+                      dtype=[("time","i8"),("open","f8"),("high","f8"),("low","f8"),("close","f8")])
+        ticks=np.array([(t*1000,100.,100.2),(t*1000,102.,102.2),((t+1)*1000,99.,99.2),
+                        ((t+59)*1000,101.,101.2),((t+120)*1000,102.,102.2),
+                        ((t+121)*1000,103.,103.2)],
+                       dtype=[("time_msc","i8"),("bid","f8"),("ask","f8")])
+        r=a.describe_day(d,bars,ticks,point=.01)
+        self.assertEqual((r["bars"],r["covered_minutes"],r["ohlc_compared"],r["ohlc_matching"],r["ohlc_mismatched"]),(3,2,2,1,1))
+        self.assertEqual(r["ohlc_high_mismatches"],1)
+        self.assertAlmostEqual(r["ohlc_max_delta_points"],100)
+        summary=a.summarize([r])
+        self.assertAlmostEqual(summary["ohlc_match_fraction"],.5)
+        self.assertAlmostEqual(summary["ohlc_native_comparison_fraction"],2/3)
+        self.assertFalse(summary["quality_screen"])
+        self.assertEqual(a.compare_bid_ohlc(bars,ticks[::-1],.01)["ohlc_skipped_order"],1)
+        self.assertEqual(a.compare_bid_ohlc(bars,None,.01)["ohlc_compared"],0)
+        with self.assertRaises(ValueError):
+            a.compare_bid_ohlc(bars,ticks,0)
 
     @unittest.skipUnless(importlib.util.find_spec("numpy"),"native adapter dependency installed on Windows")
     def test_native_arrays(self):
