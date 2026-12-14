@@ -8,6 +8,17 @@ on:
       - '.github/workflows/symbol-comparison.yml'
       - 'scripts/ci/symbol_comparison.py'
       - 'scripts/ci/test_symbol_comparison.py'
+      - 'scripts/ci/comparison-history-retry.ps1'
+      - 'scripts/ci/test-comparison-history-retry.ps1'
+      - 'scripts/ci/backtest-mql5.ps1'
+      - 'scripts/ci/verify-broker.ps1'
+      - 'scripts/ci/broker-session.ps1'
+      - 'scripts/ci/discover_symbols.py'
+      - 'scripts/ci/symbol_resolver.py'
+      - 'scripts/ci/demo-account.psd1'
+      - 'scripts/ci/cost_audit.py'
+      - 'scripts/ci/evaluation_report.py'
+      - 'scripts/ci/requirements-symbol-discovery.txt'
   workflow_dispatch:
 
 permissions:
@@ -22,7 +33,7 @@ jobs:
     name: compare-symbols
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: windows-2022
-    timeout-minutes: 210
+    timeout-minutes: 350
     steps:
       - name: Checkout tested revision
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -40,6 +51,9 @@ jobs:
               throw 'Invalid PowerShell syntax'
             }
           }
+      - name: Test bounded history cancellation retry policy
+        shell: pwsh
+        run: ./scripts/ci/test-comparison-history-retry.ps1
       - name: Test instrument comparison evidence offline
         shell: pwsh
         run: py -3.12 -B -m unittest discover -s scripts/ci -p 'test_symbol_comparison.py' -v
