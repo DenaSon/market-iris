@@ -27,7 +27,10 @@ New-Item -ItemType Directory -Force -Path $profiles,$commonFiles | Out-Null
 $spreadPoints=30
 $deviationPoints=10
 if($ComparisonSpec){
-    if($ResearchSpec -or $Window -cnotmatch '^compare-(historical|recent)$'){throw 'Invalid comparison mode'}
+    $goldResearch=($Canonical -eq 'XAUUSD' -and (
+        ($TickModel -eq 'generated' -and $Window -cmatch '^wf-(train-0[12]|forward-0[12]|final)$') -or
+        $Window -ceq 'gold-coverage'))
+    if($ResearchSpec -or ($Window -cnotmatch '^compare-(historical|recent)$' -and -not $goldResearch)){throw 'Invalid comparison mode'}
     $plan=Get-Content -LiteralPath $ComparisonSpec -Raw | ConvertFrom-Json
     if($plan.canonical -cne $Canonical -or $plan.symbol -cne $Symbol -or @($plan.windows).Count -ne 1 -or $plan.tick_model -cne $TickModel){throw 'Comparison spec does not match actual symbol or model'}
     $spreadPoints=[int]$plan.spread_points
@@ -61,7 +64,7 @@ $start=[DateTimeOffset]::ParseExact($from,'yyyy.MM.dd',$ciCulture,[Globalization
 $end=[DateTimeOffset]::ParseExact($to,'yyyy.MM.dd',$ciCulture,[Globalization.DateTimeStyles]::AssumeUniversal).ToUnixTimeSeconds()
 if($start -ge $end){throw 'Invalid evaluation dates'}
 $cases=@($plan.scenarios)
-$expectedCount=if($ResearchSpec -and $Window -match '^wf-train-'){5}else{3}
+$expectedCount=if(($ResearchSpec -or ($ComparisonSpec -and $Canonical -eq 'XAUUSD')) -and $Window -match '^wf-train-'){5}else{3}
 if($cases.Count -ne $expectedCount){throw 'Invalid evaluation scenario count'}
 if($cases[0].name -ne 'signal-only' -or $cases[0].execution -ne 0){throw 'Missing inactive control'}
 $seenNames=@{}
