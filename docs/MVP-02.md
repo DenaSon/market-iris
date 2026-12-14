@@ -9,8 +9,12 @@ Before developing Laravel, Telegram, dashboards or runtime AI, establish a credi
 - MVP-01A–D: core, deterministic controls and initial historical integration merged. Dedicated broker execution/restart checks remain in MVP-02D.
 - MVP-02A: merged (PR #5); initial frozen three-window evaluation.
 - MVP-02B: merged (PR #6, commit 793935f). CI run 23 passed 127 software checks and 24 native runs, including cost reconciliation and three verified recent real-mode comparisons.
-- MVP-02C: [PR #7](https://github.com/DenaSon/market-iris/pull/7), walk-forward research implemented; run 26 had passed verify, broker and the standard 24 backtests, while walkforward was still running at this documentation snapshot. Full acceptance is not yet asserted.
+- MVP-02C: merged (PR #7, commit fad5a7a). Run 26 passed 144 software checks and 43 native runs. The first selected EMA 12/26 lost USD 76.10 in forward evaluation; no candidate qualified for the second fold or final selection. The engine correctly abstained. Persistent profitability is not established.
 - Older real-tick history remains unavailable in the previously tested 2025 windows; generated fallback is not real-tick validation. Demo execution and sustained positive performance remain unproven.
+
+## CI foundation
+
+CI-02 is a small engineering increment before symbol expansion: documentation-only changes use a lightweight offline check, allowlisted test-only changes use native verification, and trading/risk/configuration/CI changes require the full research suite. The always-run integration gate enforces applicable checks. This is not a change to the financial acceptance criteria. See [CI](CI.md).
 
 ## Ordered increments
 
