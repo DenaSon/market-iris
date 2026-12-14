@@ -22,6 +22,9 @@ PERIODS = (
 POLICY = dict(minute_coverage=.99, valid_quote_fraction=.999, min_weekday_activity=.90,
               required_recent_months=6, max_api_attempts=2, gap_warning_seconds=300)
 SERVER = "LiteFinance-MT5-Demo"
+REQUIRED_MAXBARS = 1000000
+OHLC_TOLERANCE_POINTS = .5
+OHLC_FIELDS = ("open","high","low","close")
 
 
 def write_json(path, data):
@@ -44,7 +47,51 @@ def day_bounds(day):
     return start,end
 
 
-def describe_day(day, rates, ticks, tick_error=None, rate_error=None):
+def require_maxbars(terminal):
+    actual=int(terminal.maxbars)
+    if actual<REQUIRED_MAXBARS:
+        raise RuntimeError(f"HISTORY_MAXBARS_NOT_APPLIED expected>={REQUIRED_MAXBARS} actual={actual}")
+    return actual
+
+
+def compare_bid_ohlc(rates,ticks,point):
+    """Compare only valid, chronological input arrays from the same API day.
+    Use observed bid samples (including unchanged bid on ask-only updates).
+    No interpolation, volume inference, exported prices or time shifting.
+    """
+    import numpy as np
+    if not math.isfinite(point) or point<=0:
+        raise ValueError("Invalid broker point")
+    result=dict(ohlc_compared=0,ohlc_matching=0,ohlc_mismatched=0,
+                ohlc_skipped_order=0,ohlc_max_delta_points=None,
+                **{f"ohlc_{field}_mismatches":0 for field in OHLC_FIELDS})
+    if rates is None or ticks is None or not len(rates) or not len(ticks):
+        return result
+    rt=rates["time"].astype(np.int64)
+    ts=ticks["time_msc"].astype(np.int64)
+    if (np.diff(rt)<=0).any() or (np.diff(ts)<0).any():
+        result["ohlc_skipped_order"]=1
+        return result
+    minute=(ts//60000)*60
+    starts=np.r_[0,np.flatnonzero(np.diff(minute)!=0)+1]
+    ends=np.r_[starts[1:]-1,len(ts)-1]
+    bid=ticks["bid"]
+    derived=np.column_stack((bid[starts],np.maximum.reduceat(bid,starts),
+                             np.minimum.reduceat(bid,starts),bid[ends]))
+    _,native_idx,tick_idx=np.intersect1d(rt,minute[starts],assume_unique=True,return_indices=True)
+    if not len(native_idx):
+        return result
+    native=np.column_stack([rates[field][native_idx] for field in OHLC_FIELDS])
+    delta=np.abs(native-derived[tick_idx])/point
+    bad=delta>OHLC_TOLERANCE_POINTS+1e-8
+    mismatch=bad.any(axis=1)
+    result.update(ohlc_compared=int(len(native_idx)),ohlc_matching=int((~mismatch).sum()),
+                  ohlc_mismatched=int(mismatch.sum()),ohlc_max_delta_points=float(delta.max()))
+    result.update({f"ohlc_{field}_mismatches":int(bad[:,i].sum()) for i,field in enumerate(OHLC_FIELDS)})
+    return result
+
+
+def describe_day(day, rates, ticks, tick_error=None, rate_error=None, *, point=None):
     """Arrays are native API rows, not generated tester ticks. Do not retain price values."""
     import numpy as np
     start,end=day_bounds(day)
@@ -59,6 +106,7 @@ def describe_day(day, rates, ticks, tick_error=None, rate_error=None):
                 returned_bar_min_epoch=None,returned_bar_max_epoch=None)
     bt=np.array([],dtype=np.int64)
     tm=np.array([],dtype=np.int64)
+    valid_rates=valid_ticks=None
     if rates is not None:
         result["bar_sha256"]=hashlib.sha256(rates.tobytes()).hexdigest()
         rt=rates["time"].astype(np.int64)
@@ -72,6 +120,7 @@ def describe_day(day, rates, ticks, tick_error=None, rate_error=None):
         result["invalid_bars"]=int((~valid).sum())
         result["unordered_bars"]=int((np.diff(rt)<0).sum())
         result["duplicate_bar_times"]=int(len(rt)-len(np.unique(rt)))
+        valid_rates=rates[valid]
         bt=np.unique(rt[valid])
         result["bars"]=int(len(bt))
     if ticks is not None:
@@ -82,6 +131,7 @@ def describe_day(day, rates, ticks, tick_error=None, rate_error=None):
         valid=in_range&np.isfinite(ticks["bid"])&np.isfinite(ticks["ask"])&(ticks["bid"]>0)&(ticks["ask"]>=ticks["bid"])
         result["ticks"]=int(len(ts))
         result["valid_ticks"]=int(valid.sum())
+        valid_ticks=ticks[valid]
         result["unordered_ticks"]=int((np.diff(ts)<0).sum())
         # Same millisecond can contain multiple legitimate updates; not an error by itself.
         result["equal_tick_timestamps"]=int((np.diff(ts)==0).sum())
@@ -101,6 +151,8 @@ def describe_day(day, rates, ticks, tick_error=None, rate_error=None):
     if len(missing):
         runs=np.split(missing,np.flatnonzero(np.diff(missing)!=60)+1)
         result["largest_internal_gap_seconds"]=int(max(map(len,runs))*60)
+    if point is not None:
+        result.update(compare_bid_ohlc(valid_rates,valid_ticks,point))
     return result
 
 
@@ -110,6 +162,20 @@ def summarize(rows):
     fields=("bars","ticks","valid_ticks","covered_minutes","invalid_bars","out_of_range_ticks",
             "out_of_range_bars","unordered_ticks","unordered_bars","duplicate_bar_times","tick_only_minutes","internal_gap_minutes")
     result={k:sum(r[k] for r in rows) for k in fields}
+    # The original 06A quality screen is unchanged; OHLC parity is a separate
+    # diagnostic, not a way to substitute derived bars for missing native bars.
+    if any("ohlc_compared" in r for r in rows):
+        if not all("ohlc_compared" in r for r in rows):
+            raise ValueError("Incomplete OHLC diagnostics")
+        keys=("ohlc_compared","ohlc_matching","ohlc_mismatched","ohlc_skipped_order",
+              *[f"ohlc_{field}_mismatches" for field in OHLC_FIELDS])
+        result.update({k:sum(r[k] for r in rows) for k in keys})
+        deltas=[r["ohlc_max_delta_points"] for r in rows if r["ohlc_max_delta_points"] is not None]
+        result["ohlc_max_delta_points"]=max(deltas,default=None)
+        result["ohlc_match_fraction"]=(result["ohlc_matching"]/result["ohlc_compared"]
+                                       if result["ohlc_compared"] else None)
+        result["ohlc_native_comparison_fraction"]=(result["ohlc_compared"]/result["bars"]
+                                                  if result["bars"] else None)
     weekdays=[r for r in rows if r["weekday"]]
     result.update(days=len(rows),weekday_days=len(weekdays),weekday_active=sum(r["bars"]>0 for r in weekdays),
                   days_with_ticks=sum(r["valid_ticks"]>0 for r in rows),
@@ -185,6 +251,24 @@ def fetch(mt5,call):
     return None,error
 
 
+def warmup_period(mt5,symbol,start,end):
+    """Fixed range request triggers native M1 history download before daily reads.
+    This is metadata only; an empty or clipped response is not a pass.
+    """
+    import numpy as np
+    left=day_bounds(date.fromisoformat(start))[0]
+    right=day_bounds(date.fromisoformat(end))[0]
+    rates,error=fetch(mt5,lambda:mt5.copy_rates_range(symbol,mt5.TIMEFRAME_M1,left,right-timedelta(seconds=1)))
+    result=dict(start=start,end=end,error=error,returned=0,in_range=0,
+                first_epoch=None,last_epoch=None)
+    if rates is not None and len(rates):
+        rt=rates["time"].astype(np.int64)
+        inside=(rt>=int(left.timestamp()))&(rt<int(right.timestamp()))
+        result.update(returned=len(rt),in_range=int(inside.sum()),
+                      first_epoch=int(rt.min()),last_epoch=int(rt.max()))
+    return result
+
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--terminal",required=True,type=Path)
@@ -202,14 +286,27 @@ def main():
         symbol=identity["symbol"]
         if not mt5.symbol_select(symbol,True):
             raise RuntimeError("HISTORY_AUDIT_SYMBOL_SELECT_FAILED")
+        actual_maxbars=require_maxbars(mt5.terminal_info())
+        info=mt5.symbol_info(symbol)
+        # ENUM_SYMBOL_CHART_MODE: 0 = bid; never compare a Last-based chart to bid.
+        if info is None or info.chart_mode!=0 or not math.isfinite(info.point) or info.point<=0:
+            raise RuntimeError("HISTORY_AUDIT_BID_CHART_NOT_VERIFIED")
+        point=float(info.point)
         lock=dict(schema=1,source_commit=args.commit,server=args.server,symbol=symbol,
                   api_version=mt5.__version__,terminal_version=list(mt5.version()),
-                  terminal_maxbars=int(mt5.terminal_info().maxbars),
+                  terminal_maxbars=actual_maxbars,requested_maxbars=REQUIRED_MAXBARS,
+                  chart_mode="bid",point=point,ohlc_tolerance_points=OHLC_TOLERANCE_POINTS,
                   policy=POLICY,periods=PERIODS,calendar="UTC API epochs, no claim of server-session equivalence",
                   price_series_exported=False)
         write_json(args.reports/"data-audit-lock.json",lock)
         rows=[]
+        warmups=[]
         for name,start,end,_ in PERIODS:
+            warmup=warmup_period(mt5,symbol,start,end)
+            warmup["period"]=name
+            warmups.append(warmup)
+            write_json(args.reports/"data-audit-warmup.json",warmups)
+            print(f"HISTORY WARMUP {name} returned={warmup['returned']} in_range={warmup['in_range']} error={warmup['error']}",flush=True)
             for day in days(start,end):
                 left,right=day_bounds(day)
                 # copy_rates_range includes end bar; request last whole second.
@@ -220,16 +317,20 @@ def main():
                 if ticks is not None:
                     boundary=int(right.timestamp())*1000
                     ticks=ticks[ticks["time_msc"]!=boundary]
-                row=describe_day(day,rates,ticks,te,re)
+                row=describe_day(day,rates,ticks,te,re,point=point)
                 row["period"]=name
                 rows.append(row)
                 # Retain partial metadata even on later interruption. Never export raw prices.
                 write_json(args.reports/"data-audit-days.json",rows)
                 print(f"HISTORY DAY {name} {day.isoformat()} bars={row['bars']} ticks={row['ticks']} covered={row['covered_minutes']}",flush=True)
             session(mt5,args,identity)
+            if require_maxbars(mt5.terminal_info())!=actual_maxbars:
+                raise RuntimeError("HISTORY_MAXBARS_CHANGED")
         result=final_payload(lock,rows)
+        result["history_warmup"]=warmups
         write_json(args.reports/"data-audit.json",result)
-        lines=["# MVP-02E-06A — historical data audit","","Read-only native history; no strategy or price-return analysis.",
+        lines=["# MVP-02E-06A-02 — historical data audit","","Read-only native history; no strategy or price-return analysis.",
+               f"Verified terminal MaxBars: {actual_maxbars}.",
                f"Coverage verdict: **{result['verdict']}**.","",
                "| Period | M1 bars | Native ticks | Covered M1 % | Valid quotes % | Quality screen |",
                "| --- | ---: | ---: | ---: | ---: | --- |"]
@@ -237,7 +338,13 @@ def main():
             return "N/A" if v is None else f"{100*v:.3f}"
         for name,m in [*result["periods"].items(),*result["recent_months"].items()]:
             lines.append(f"| {name} | {m['bars']} | {m['ticks']} | {pct(m['minute_coverage'])} | {pct(m['valid_quote_fraction'])} | {m['quality_screen']} |")
+        lines+=["","## Bid tick-derived OHLC diagnostics","",
+                 "| Period | Compared native M1 | Matched OHLC | Match % | Native comparison % |",
+                 "| --- | ---: | ---: | ---: | ---: |"]
+        for name,m in [*result["periods"].items(),*result["recent_months"].items()]:
+            lines.append(f"| {name} | {m['ohlc_compared']} | {m['ohlc_matching']} | {pct(m['ohlc_match_fraction'])} | {pct(m['ohlc_native_comparison_fraction'])} |")
         lines+=["","M1-backed coverage is not proof of complete tick history or native tester replay.",
+                 "OHLC match is same-feed consistency only. Missing native minutes are not replaced.",
                  "Empty days, holiday/session ambiguity, API failures and independent holdout eligibility require review.",
                  "2021 weeks are samples only. No raw price series, strategy signals or returns were exported."]
         (args.reports/"data-audit.md").write_text("\n".join(lines)+"\n",encoding="utf-8")

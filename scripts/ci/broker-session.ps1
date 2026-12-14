@@ -22,6 +22,9 @@ $journal=Join-Path $Reports 'broker-journal.log'
 if(Test-Path -LiteralPath $logRoot){
     Get-ChildItem -LiteralPath $logRoot -File -Filter '*.log' | Remove-Item -Force
 }
+# Only the disposable history-audit terminal receives the enlarged chart cache.
+# Official MT5 custom configuration: [Charts] MaxBars, applied on fresh start.
+$chartSettings=if($HistoryAudit){"[Charts]`r`nMaxBars=1000000"}else{''}
 @"
 [Common]
 Login=$($Demo.Login)
@@ -29,6 +32,7 @@ Server=$($Demo.Server)
 Password=$secret
 KeepPrivate=0
 NewsEnable=0
+$chartSettings
 [Experts]
 Enabled=0
 AllowLiveTrading=0
