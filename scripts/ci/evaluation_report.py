@@ -19,9 +19,9 @@ def validate_plan(plan):
     if plan["schema"] != 1:
         raise ValueError("Invalid evaluation plan schema")
     windows = plan["windows"]
-    if [w["id"] for w in windows] != ["development", "holdout-01", "holdout-02"]:
+    if [w["id"] for w in windows] != ["development", "holdout-01", "holdout-02", "recent-coverage"]:
         raise ValueError("Unexpected evaluation windows")
-    if [w["role"] for w in windows] != ["development", "historical-holdout", "historical-holdout"]:
+    if [w["role"] for w in windows] != ["development", "historical-holdout", "historical-holdout", "data-coverage-diagnostic"]:
         raise ValueError("Unexpected evaluation roles")
     previous_end = None
     for w in windows:
@@ -100,6 +100,7 @@ def markdown(rows):
         "# MarketIris — MVP-02A historical evaluation", "",
         "Frozen EMA candidates; independent $10,000 simulated starting balances.",
         "Historical holdouts are predeclared, not proof of unseen or future performance.",
+        "The recent-coverage window is a data-availability diagnostic, not another holdout or selection criterion.",
         "Generated ticks, no execution delay; no automated candidate selection.",
         "", "| Window | Scenario | Trades | Net USD | Return % | Equity drawdown % | Profit factor |",
         "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
