@@ -2,6 +2,7 @@
 import argparse
 import csv
 from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 
 import gold_research as gold
@@ -57,11 +58,13 @@ def validate(native, rows, counts, fills):
     by_fill = {integer(f["deal"]): f for f in fills}
     if len(by_fill) != len(fills):
         raise ValueError("Duplicate fill ticket")
+    first_tick, last_tick = [int(datetime.strptime(native[k], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp())
+                             for k in ("first_tick_server_time", "last_tick_server_time")]
     previous = 0
     signature = []
     for r in rows:
         bar, asof = integer(r["bar_time"]), integer(r["decision_time"])
-        if r["run_id"] != native["run_id"] or bar <= previous or bar + 900 > asof:
+        if r["run_id"] != native["run_id"] or bar <= previous or bar + 900 > asof or not first_tick <= asof <= last_tick:
             raise ValueError("Stale, duplicate, unordered or forming signal bar")
         previous = bar
         expected_id = (f'{native["symbol"]}:PERIOD_M15:{bar}:ema-cross-v1:'
