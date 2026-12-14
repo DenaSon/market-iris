@@ -1,13 +1,16 @@
 import copy
+import json
+import tempfile
+from pathlib import Path
 import unittest
 from types import SimpleNamespace
 from symbol_resolver import resolve_symbol
-from symbol_comparison import COMMON, SCENARIOS, quote_limits, specs, validate_rows
+from symbol_comparison import COMMON, SCENARIOS, quote_limits, specs, validate_rows, resolution
 
 
 def symbol(name="XAUUSD_o", **kwargs):
     values = dict(name=name, currency_base="XAU", currency_profit="USD", custom=False,
-                  trade_calc_mode=3, trade_mode=4, trade_contract_size=100)
+                  trade_calc_mode=2, trade_mode=4, trade_contract_size=100)
     values.update(kwargs)
     return SimpleNamespace(**values)
 
@@ -37,11 +40,11 @@ def fixture(canonical="XAUUSD", point=0.01):
 
 class InstrumentTests(unittest.TestCase):
     def test_gold_cfd_and_leveraged_cfd(self):
-        for mode in (0, 3, 4, 5):
+        for mode in (0, 2, 4, 5):
             self.assertEqual(resolve_symbol([symbol(trade_calc_mode=mode)], "XAU", "USD").name, "XAUUSD_o")
 
     def test_reject_future_index_wrong_currency_and_custom(self):
-        for bad in (symbol(trade_calc_mode=1), symbol(trade_calc_mode=2),
+        for bad in (symbol(trade_calc_mode=1), symbol(trade_calc_mode=3),
                     symbol(currency_profit="EUR"), symbol(custom=True)):
             with self.assertRaisesRegex(ValueError, "SYMBOL_NOT_FOUND"):
                 resolve_symbol([bad], "XAU", "USD")
@@ -53,6 +56,49 @@ class InstrumentTests(unittest.TestCase):
     def test_ambiguous_gold_not_guessed(self):
         with self.assertRaisesRegex(ValueError, "AMBIGUOUS"):
             resolve_symbol([symbol("GOLD_a"), symbol("GOLD_b")], "XAU", "USD")
+
+    def test_observed_litefinance_gold_contract(self):
+        actual = symbol(currency_base="USD", currency_profit="USD", trade_calc_mode=2)
+        self.assertEqual(resolve_symbol([actual], "XAU", "USD",
+                                       server="LiteFinance-MT5-Demo").name, "XAUUSD_o")
+
+    def test_gold_exception_is_server_scoped(self):
+        actual = symbol(currency_base="USD")
+        for server in (None, "OtherBroker-Demo", "LiteFinance-MT5-Live"):
+            with self.subTest(server=server), self.assertRaisesRegex(ValueError, "SYMBOL_NOT_FOUND"):
+                resolve_symbol([actual], "XAU", "USD", server=server)
+
+    def test_gold_exception_rejects_different_alias(self):
+        actual = symbol("XAUUSD_other", currency_base="USD")
+        with self.assertRaisesRegex(ValueError, "SYMBOL_NOT_FOUND"):
+            resolve_symbol([actual], "XAU", "USD", server="LiteFinance-MT5-Demo")
+
+    def test_gold_exception_preserves_contract_and_permissions(self):
+        for overrides in ({"trade_contract_size": 10}, {"trade_calc_mode": 3},
+                          {"trade_calc_mode": 4}, {"currency_profit": "EUR"},
+                          {"trade_mode": 0}, {"custom": True}):
+            with self.subTest(overrides=overrides), self.assertRaisesRegex(ValueError, "SYMBOL_NOT_FOUND"):
+                resolve_symbol([symbol(currency_base="USD", **overrides)],
+                               "XAU", "USD", server="LiteFinance-MT5-Demo")
+
+    def test_reporting_revalidates_exact_gold_identity(self):
+        record = dict(schema=1, canonical="XAUUSD", symbol="XAUUSD_o",
+                      server="LiteFinance-MT5-Demo",
+                      identity=dict(currency_base="USD", currency_profit="USD",
+                                    custom=False, trade_mode=4),
+                      properties=dict(point=0.01, tick_size=0.01, contract_size=100,
+                                      volume_min=0.01, volume_max=100, volume_step=0.01,
+                                      calc_mode=2))
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / "symbols" / "XAUUSD" / "symbol-resolution.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(record), encoding="utf-8")
+            self.assertEqual(resolution(root, "XAUUSD"), record)
+            record["identity"]["currency_base"] = "EUR"
+            path.write_text(json.dumps(record), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Unexpected symbol identity"):
+                resolution(root, "XAUUSD")
 
     def test_quote_units_and_risk_cap(self):
         self.assertEqual(quote_limits("EURUSD", 0.00001), (30, 10))
