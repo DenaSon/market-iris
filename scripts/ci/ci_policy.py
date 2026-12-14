@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 
 DOC_ROOT = {"README.md", "SECURITY.md"}
 SHA = re.compile(r"[0-9a-f]{40}\Z")
-EXPERIMENTS = ("gold", "adx", "comparison")
+EXPERIMENTS = ("gold", "adx", "comparison", "regime")
 JOBS = ("classify", "docs", "offline", "verify", "research", *EXPERIMENTS)
 PYTHON_TESTS = {
     "scripts/ci/test_"+name+".py" for name in (
@@ -29,24 +29,21 @@ VERIFY_ONLY = {
 OFFLINE_ONLY = PYTHON_TESTS
 DOC_CHECK = {"scripts/ci/docs_check.py", ".github/workflows/docs.yml"}
 TARGETED = {
-    "scripts/ci/adx_research.py": {"adx"},
+    "scripts/ci/adx_research.py": {"adx", "regime"},
     ".github/workflows/adx-research.yml": {"adx"},
-    "scripts/ci/gold_research.py": {"gold", "adx"},
-    "scripts/ci/loss_analysis.py": {"gold", "adx"},
-    "scripts/ci/signal_context.py": {"gold", "adx"},
+    "scripts/ci/gold_research.py": {"gold", "adx", "regime"},
+    "scripts/ci/loss_analysis.py": {"gold", "adx", "regime"},
+    "scripts/ci/signal_context.py": {"gold", "adx", "regime"},
     ".github/workflows/gold-research.yml": {"gold"},
     "scripts/ci/symbol_comparison.py": set(EXPERIMENTS),
     ".github/workflows/symbol-comparison.yml": {"comparison"},
+    "scripts/ci/regime_research.py": {"regime"},
+    ".github/workflows/regime-research.yml": {"regime"},
 }
 STANDARD = {
     "scripts/ci/evaluation-plan.json": set(),
     "scripts/ci/walkforward-plan.json": {"gold", "adx"},
-    "scripts/ci/walkforward.py": {"gold", "adx"},
-}
-# The active H4 workflow is independently required by PR #15. Its exact files
-# don't affect the older matrices; shared runner changes still route full.
-ACTIVE_RESEARCH = {
-    "scripts/ci/regime_research.py", ".github/workflows/regime-research.yml",
+    "scripts/ci/walkforward.py": {"gold", "adx", "regime"},
 }
 REUSE_CONTROL = {
     ".github/workflows/verify.yml", ".github/workflows/research.yml",
@@ -75,7 +72,7 @@ def route(paths):
         elif path in DOC_CHECK:
             docs = True
             level = max(level, 1)
-        elif path in OFFLINE_ONLY or path in ACTIVE_RESEARCH:
+        elif path in OFFLINE_ONLY:
             level = max(level, 1)
         elif path in VERIFY_ONLY:
             level = max(level, 2)

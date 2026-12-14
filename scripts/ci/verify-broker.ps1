@@ -1,4 +1,4 @@
-param([ValidateSet('connection','backtest','walkforward','comparison','goldresearch','adxresearch')][string]$Mode='connection')
+param([ValidateSet('connection','backtest','walkforward','comparison','goldresearch','adxresearch','regimeresearch')][string]$Mode='connection')
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -93,6 +93,27 @@ try {
         if($LASTEXITCODE -ne 0){throw 'ADX experiment evidence validation failed'}
         if($env:GITHUB_STEP_SUMMARY){
             Get-Content -LiteralPath (Join-Path $reports 'adx-research.md') | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+        }
+        return
+    }
+    if($Mode -eq 'regimeresearch'){
+        $research=Join-Path $PSScriptRoot 'regime_research.py'
+        $symbolReports=Join-Path $reports 'symbols/XAUUSD'
+        New-Item -ItemType Directory -Force -Path $symbolReports | Out-Null
+        $probe=& (Join-Path $PSScriptRoot 'broker-session.ps1') -Portable $portable -Reports $symbolReports -Demo $demo -DiscoveryPython $discoveryPython -Canonical XAUUSD
+        & $discoveryPython -B $research prepare --reports $reports --commit $env:GITHUB_SHA
+        if($LASTEXITCODE -ne 0){throw 'Regime preregistration failed'}
+        foreach($model in @('generated','real')){
+        foreach($file in (Get-ChildItem -LiteralPath (Join-Path $reports 'specs') -Filter '*.json' -File | Sort-Object Name)){
+            $spec=Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+            if($spec.tick_model -cne $model){continue}
+            & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion -CommonRoot $probe.common_path -DataRoot $probe.data_path -Demo $demo -Symbol $probe.symbol -Canonical XAUUSD -Window $spec.windows[0].id -TickModel $spec.tick_model -ComparisonSpec $file.FullName
+        }
+        & $discoveryPython -B $research report --reports $reports --commit $env:GITHUB_SHA --model $model
+        if($LASTEXITCODE -ne 0){throw 'Regime experiment evidence validation failed'}
+        if($env:GITHUB_STEP_SUMMARY){
+            Get-Content -LiteralPath (Join-Path $reports 'regime-research.md') | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+        }
         }
         return
     }

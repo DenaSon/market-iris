@@ -25,6 +25,7 @@ $profiles=Join-Path $Portable 'MQL5/Profiles/Tester'
 $commonFiles=Join-Path $CommonRoot 'Files'
 New-Item -ItemType Directory -Force -Path $profiles,$commonFiles | Out-Null
 $adxResearch=$false
+$regimeResearch=$false
 $spreadPoints=30
 $deviationPoints=10
 if($ComparisonSpec){
@@ -32,7 +33,8 @@ if($ComparisonSpec){
         ($TickModel -eq 'generated' -and $Window -cmatch '^wf-(train-0[12]|forward-0[12]|final)$') -or
         $Window -ceq 'gold-coverage'))
     $adxResearch=($Canonical -eq 'XAUUSD' -and (($TickModel -eq 'generated' -and $Window -cmatch '^adx-eval-0[123]$') -or $Window -ceq 'adx-coverage'))
-    if($ResearchSpec -or ($Window -cnotmatch '^compare-(historical|recent)$' -and -not $goldResearch -and -not $adxResearch)){throw 'Invalid comparison mode'}
+    $regimeResearch=($Canonical -eq 'XAUUSD' -and $Window -cmatch '^regime-eval-0[123]$')
+    if($ResearchSpec -or ($Window -cnotmatch '^compare-(historical|recent)$' -and -not $goldResearch -and -not $adxResearch -and -not $regimeResearch)){throw 'Invalid comparison mode'}
     $plan=Get-Content -LiteralPath $ComparisonSpec -Raw | ConvertFrom-Json
     if($plan.canonical -cne $Canonical -or $plan.symbol -cne $Symbol -or @($plan.windows).Count -ne 1 -or $plan.tick_model -cne $TickModel){throw 'Comparison spec does not match actual symbol or model'}
     $spreadPoints=[int]$plan.spread_points
@@ -66,7 +68,7 @@ $start=[DateTimeOffset]::ParseExact($from,'yyyy.MM.dd',$ciCulture,[Globalization
 $end=[DateTimeOffset]::ParseExact($to,'yyyy.MM.dd',$ciCulture,[Globalization.DateTimeStyles]::AssumeUniversal).ToUnixTimeSeconds()
 if($start -ge $end){throw 'Invalid evaluation dates'}
 $cases=@($plan.scenarios)
-$expectedCount=if(($ResearchSpec -or ($ComparisonSpec -and $Canonical -eq 'XAUUSD')) -and $Window -match '^wf-train-'){5}else{3}
+$expectedCount=if($regimeResearch){2}elseif(($ResearchSpec -or ($ComparisonSpec -and $Canonical -eq 'XAUUSD')) -and $Window -match '^wf-train-'){5}else{3}
 if($cases.Count -ne $expectedCount){throw 'Invalid evaluation scenario count'}
 if($cases[0].name -ne 'signal-only' -or $cases[0].execution -ne 0){throw 'Missing inactive control'}
 if($adxResearch){
@@ -74,6 +76,13 @@ if($adxResearch){
     for($i=0;$i -lt 3;$i++){
         if($cases[$i].name -cne $expectedNames[$i] -or $cases[$i].fast -ne 9 -or $cases[$i].slow -ne 21 -or
            $cases[$i].execution -ne [int]($i -gt 0)){throw 'Invalid fixed ADX experiment case'}
+    }
+}
+if($regimeResearch){
+    $expectedNames=@('signal-only','baseline')
+    for($i=0;$i -lt 2;$i++){
+        if($cases[$i].name -cne $expectedNames[$i] -or $cases[$i].fast -ne 9 -or $cases[$i].slow -ne 21 -or
+           $cases[$i].execution -ne [int]($i -gt 0)){throw 'Invalid observational regime case'}
     }
 }
 $seenNames=@{}
@@ -107,7 +116,7 @@ foreach($case in $cases) {
             @{path="$auditPrefix-quotes.csv";name='audit-quotes.csv'}
         )
         $researchContext=($Canonical -eq 'XAUUSD' -and [bool]$ComparisonSpec -and $Window -cmatch '^(wf-(train-0[12]|forward-0[12]|final)|gold-coverage)$')
-        $researchContext=($researchContext -or $adxResearch)
+        $researchContext=($researchContext -or $adxResearch -or $regimeResearch)
         $adxEnabled=($adxResearch -and $name -ceq 'adx25')
         $adxInput=if($adxEnabled){'true'}else{'false'}
         if($researchContext){
