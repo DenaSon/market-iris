@@ -4,7 +4,11 @@
 
 MarketIris is a planned modular, scalable, AI-assisted trading platform, starting with MetaTrader 5 and forex. It will evolve incrementally based on reproducible tests, demo trading and measured user feedback.
 
-> Status: MVP-01C adds opt-in demo/Strategy Tester execution and risk controls; signal-only remains the default. MVP-01D adds historical integration and reporting; the initial matrix and dedicated demo checks still require actual successful runs. No profitability or accuracy claims are made. Trading involves risk; use demo accounts during development.
+> **Status (2026-12-14):** MQL5 core and MVP-02A/02B historical evaluation and cost audits are merged. Run 23 passed 127 software checks and 24 native tester runs, with three verified recent real-tick comparisons; older real-tick gaps remain. MVP-02C walk-forward research is under review in [PR #7](https://github.com/DenaSon/market-iris/pull/7). Dedicated forward-demo execution and sustained positive net performance are not yet established. Signal-only remains the default; demo/tester only during development.
+
+## Current development priority
+
+**Evidence before platform expansion.** Complete [Phase 02](docs/MVP-02.md): validate demo execution, improve trading rules through small controlled experiments, then demonstrate credible positive after-cost performance and robustness using independent historical and forward-demo evidence. Laravel, Telegram, web dashboard and runtime AI integration are deferred until the Phase 02 gate is satisfied. No guarantee of future profit and no real-money authorization.
 
 ## Architecture
 
@@ -39,7 +43,7 @@ The initial release implements only the MQL5 Expert Advisor. Future services are
 - Windows VPS: proposed MetaTrader runtime when remote hosting is needed.
 - GitHub Actions: CI, with MQL5 compilation and tester automation subject to runner validation.
 
-Python, Django, BaaS, ONNX, dedicated model training, GPU hosting and microservices are out of scope unless measured requirements justify them. MCP is optional, not a launch dependency.
+Python is used only for isolated CI research/evidence tooling; it is not a production runtime dependency. Django, BaaS, ONNX, dedicated model training, GPU hosting and microservices remain out of scope unless measured requirements justify them. MCP is optional, not a launch dependency.
 
 ## Documentation
 
@@ -50,6 +54,9 @@ Python, Django, BaaS, ONNX, dedicated model training, GPU hosting and microservi
 - [MVP-01B signal engine](docs/MVP-01B.md)
 - [MVP-01C risk and demo execution](docs/MVP-01C.md)
 - [MVP-01D historical integration and backtest](docs/MVP-01D.md)
+- [MVP-02 research and acceptance plan](docs/MVP-02.md)
+- [MVP-02A historical evaluation](docs/MVP-02A.md)
+- [MVP-02B costs and tick evidence](docs/MVP-02B.md)
 - [Testing and evaluation](docs/TESTING.md)
 - [Automated verification](docs/CI.md)
 - [Decision log](docs/DECISIONS.md)
