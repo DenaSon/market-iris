@@ -38,7 +38,8 @@ The initial 02D operational smoke is not a substitute for the extended 02F forwa
 | 02E-01 | [Extended gold research](MVP-02E-01.md). | Lock training-only choices; evaluate broader historical intervals and separate real-mode evidence. |
 | 02E-02 | [Analyze losing trades and rejected signals](MVP-02E-02.md). | Identify regimes, hours, spread, volatility and recurring loss patterns before changing rules. |
 | 02E-03A | [Observational signal context](MVP-02E-03A.md). | Capture closed-bar M15/H1/H4 features and all evaluated signal outcomes before changing decisions. |
-| 02E-03B–D | Test simple entry filters individually. | Proposed order: higher-timeframe direction, ADX strength, market structure; volatility/session filters only if justified. |
+| 02E-03B | [Fixed H1 ADX25 experiment](MVP-02E-03B.md). | Single strength filter; preregistered new intervals and screening decision. |
+| 02E-03C–D | Further independent hypotheses only if justified. | H4 direction remains a candidate; subsequent ordering follows new evidence. |
 | 02E-04 | Test separate alternative strategies if justified. | Mean reversion and breakout; consider a simple regime selector only if independently validated candidates merit combination. |
 
 These are planned experiments, not pre-approved trading rules. Do not implement all filters at once. Each step needs a frozen baseline, hypothesis, cost-consistent matched comparisons, chronological development and independent evaluation, and documented retain/reject reasoning. Reject additions without meaningful reproducible improvement. Avoid selection based solely on the most favorable observed outcome. No repeated tuning on the final interval.
