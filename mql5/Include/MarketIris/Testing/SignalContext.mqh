@@ -79,7 +79,7 @@ bool MI_ContextHigher(const string symbol,const ENUM_TIMEFRAMES tf,const datetim
    if(CopyRates(symbol,tf,1,MI_CONTEXT_BARS,r)!=MI_CONTEXT_BARS ||
       !SeriesInfoInteger(symbol,tf,SERIES_SYNCHRONIZED)) return false;
    const datetime current=iTime(symbol,tf,0);
-   if(current<=0 || current>asof || r[MI_CONTEXT_BARS-1].time!=iTime(symbol,tf,1) ||
+   if(current<=r[MI_CONTEXT_BARS-1].time || current>asof || r[MI_CONTEXT_BARS-1].time!=iTime(symbol,tf,1) ||
       !MI_ContextClosed(r[MI_CONTEXT_BARS-1].time,PeriodSeconds(tf),asof)) return false;
    return MI_ContextFeatures(r,f);
 }
@@ -127,7 +127,7 @@ void MI_ContextStart(const string id,const bool requested)
    if(mi_context_file==INVALID_HANDLE){mi_context_valid=false;return;}
    const string header="run_id;bar_time;decision_time;signal_id;action;signal_reason;outcome;outcome_reason;deal;quote_status;bid;ask;fast_ema;slow_ema;signal_atr;"+
                        MI_ContextHeader("m15")+";"+MI_ContextHeader("h1")+";"+MI_ContextHeader("h4");
-   if(FileWriteString(mi_context_file,header+"\r\n")==0) mi_context_valid=false;
+   if(FileWriteString(mi_context_file,header+"\r\n")!=(uint)(StringLen(header)+2)) mi_context_valid=false;
 }
 
 void MI_ContextPending()
@@ -178,7 +178,7 @@ void MI_ContextRecord(const SMarketIrisConfig &config,const SMarketIrisSignal &s
        (mi_context_quote?MI_ContextNum(mi_context_bid):"")+";"+(mi_context_quote?MI_ContextNum(mi_context_ask):"")+";"+
        MI_ContextNum(signal.fast_ema)+";"+MI_ContextNum(signal.slow_ema)+";"+MI_ContextNum(signal.atr)+";"+
        MI_ContextPack(local_ready,local)+";"+MI_ContextPack(h1_ready,h1)+";"+MI_ContextPack(h4_ready,h4);
-   if(FileWriteString(mi_context_file,row+"\r\n")==0) mi_context_valid=false;
+   if(FileWriteString(mi_context_file,row+"\r\n")!=(uint)(StringLen(row)+2)) mi_context_valid=false;
 }
 
 bool MI_ContextExport(const string id)
