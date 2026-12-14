@@ -250,8 +250,13 @@ void OnStart()
    MI_TestSignals(failures);
    MI_TestRisk(failures);
    MI_TestSignalContext(failures);
+   MI_Expect(MI_AdxStrengthPass(true,25.0),"adx_threshold_inclusive",failures);
+   MI_Expect(!MI_AdxStrengthPass(true,24.99),"adx_weak_trend_blocked",failures);
+   MI_Expect(!MI_AdxStrengthPass(false,100.0),"adx_missing_data_blocked",failures);
+   MI_Expect(MI_AdxStrengthPass(true,60.0) && !MI_AdxStrengthPass(true,101.0),"adx_valid_range",failures);
+   MI_Expect(!mi_context_adx_filter,"adx_disabled_outside_research",failures);
 
-   string summary = StringFormat("SUMMARY total=76 failed=%d", failures);
+   string summary = StringFormat("SUMMARY total=81 failed=%d", failures);
    Print("[MarketIrisTest] ", summary);
    int handle = FileOpen("marketiris-test-result.txt", FILE_WRITE | FILE_TXT | FILE_ANSI);
    if(handle == INVALID_HANDLE)
