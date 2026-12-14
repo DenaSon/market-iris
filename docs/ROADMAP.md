@@ -28,8 +28,9 @@ CI-02 selectively routes documentation, native verification and full research jo
 | MVP-02E-00 | Compare EUR/USD and gold with the same core and risk ceilings. | Merged in PR #10; 18 native cases passed. |
 | MVP-02E-01 | Extended gold research: locked training, forward/final and real-mode diagnostic. | Merged in PR #11; 25 native cases passed; profitability not established. |
 | MVP-02E-02 | Reconcile positions and diagnose losses. | Merged in PR #12. |
-| MVP-02E-03A | [Observational signal context](MVP-02E-03A.md). | Implemented on research branch; CI verification pending. |
-| MVP-02E-03B–04 | Test individual trend/strength/structure filters and alternatives only as justified. | Planned. |
+| MVP-02E-03A | [Observational signal context](MVP-02E-03A.md). | Merged in PR #13; all three workflows passed. |
+| MVP-02E-03B | [Fixed H1 ADX25 experiment](MVP-02E-03B.md). | Implemented on research branch; native validation and research verdict pending. |
+| MVP-02E-03C–04 | Further filters or independent alternatives only as justified by evidence. | Conditional; not a fixed feature backlog. |
 | MVP-02F | Freeze a candidate and validate sustained after-cost profitability and robustness using independent real-tick and forward-demo evidence. | Planned; mandatory business/research gate before MVP-03. |
 
 Gold is the primary research instrument after the comparison; EUR/USD remains the regression comparator. The core stays single-symbol and unchanged. Do not start Laravel, Telegram, dashboard or runtime AI integration while Phase 02 is incomplete. Keep implementation simple; add strategy variants and filters one at a time, retaining only measured improvements. Never increase risk merely to turn negative returns positive.
