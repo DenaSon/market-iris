@@ -213,7 +213,7 @@ def history_evidence(html, journal, row):
             if cell in {"History Quality:", "Ticks:", "Bars:"}:
                 values.setdefault(cell, cells[i + 1])
     quality_text = values.get("History Quality:", "")
-    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*%", quality_text)
+    match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*%(?:\s+real ticks)?", quality_text, re.I)
     if not match or not 0 <= number(match[1]) <= 100:
         raise ValueError("Missing or invalid MT5 history quality")
     if integer(values.get("Ticks:", "-1")) != integer(row["ticks"]):
@@ -241,11 +241,14 @@ def history_evidence(html, journal, row):
             raise ValueError("Real-tick mode not confirmed by fresh native journal")
         if first_real is None or first_real >= row["to_requested_exclusive"]:
             raise ValueError("No native evidence of real tick history within/before the window")
-        if re.search(r"0(?:\.0+)?\s*%\s+real ticks", "\n".join(lines), re.I) or "0% real ticks" in quality_text.lower():
+        if re.search(r"(?<![\d.])0(?:\.0+)?\s*%\s+real ticks\b", "\n".join(lines), re.I) or (
+            "real ticks" in quality_text.lower() and number(match[1]) == ZERO
+        ):
             raise ValueError("No real ticks reported")
     # History Quality describes MT5 history checks, not percentage of real ticks.
     return {
         "history_quality_pct": float(number(match[1])),
+        "history_quality_label": quality_text,
         "bars": bars,
         "real_tick_mode_confirmed": bool(real and real_mode),
         "real_ticks_begin_date": first_real if real else None,
