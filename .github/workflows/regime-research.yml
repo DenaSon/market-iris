@@ -1,0 +1,100 @@
+name: MarketIris H4 regime observation
+
+# Independent preregistered experiment; technical success is not a financial pass.
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/workflows/regime-research.yml'
+      - 'scripts/ci/regime_research.py'
+      - 'scripts/ci/test_regime_research.py'
+      - 'scripts/ci/gold_research.py'
+      - 'mql5/**'
+      - 'scripts/ci/signal_context.py'
+      - 'scripts/ci/test_signal_context.py'
+      - 'scripts/ci/loss_analysis.py'
+      - 'scripts/ci/test_loss_analysis.py'
+      - 'scripts/ci/test_gold_research.py'
+      - 'scripts/ci/walkforward.py'
+      - 'scripts/ci/walkforward-plan.json'
+      - 'scripts/ci/test_walkforward.py'
+      - 'scripts/ci/symbol_comparison.py'
+      - 'scripts/ci/comparison-history-retry.ps1'
+      - 'scripts/ci/test-comparison-history-retry.ps1'
+      - 'scripts/ci/backtest-mql5.ps1'
+      - 'scripts/ci/verify-broker.ps1'
+      - 'scripts/ci/broker-session.ps1'
+      - 'scripts/ci/discover_symbols.py'
+      - 'scripts/ci/symbol_resolver.py'
+      - 'scripts/ci/demo-account.psd1'
+      - 'scripts/ci/cost_audit.py'
+      - 'scripts/ci/evaluation_report.py'
+      - 'scripts/ci/requirements-symbol-discovery.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: regime-research-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-regime:
+    name: validate-regime
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2022
+    timeout-minutes: 350
+    steps:
+      - name: Checkout tested revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate PowerShell syntax
+        shell: pwsh
+        run: |
+          Get-ChildItem scripts/ci -Recurse -File | Where-Object { $_.Extension -in @('.ps1','.psd1') } | ForEach-Object {
+            $tokens = $null
+            $parseErrors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$parseErrors)
+            if ($parseErrors.Count -gt 0) {
+              $parseErrors | ForEach-Object { Write-Host $_.ToString() }
+              throw 'Invalid PowerShell syntax'
+            }
+          }
+      - name: Test bounded history cancellation retry policy
+        shell: pwsh
+        run: ./scripts/ci/test-comparison-history-retry.ps1
+      - name: Test gold research evidence offline
+        shell: pwsh
+        run: py -3.12 -B -m unittest discover -s scripts/ci -p 'test_gold_research.py' -v
+      - name: Test post-hoc loss diagnosis offline
+        shell: pwsh
+        run: py -3.12 -B -m unittest discover -s scripts/ci -p 'test_loss_analysis.py' -v
+      - name: Test observational signal context validation offline
+        shell: pwsh
+        run: py -3.12 -B -m unittest discover -s scripts/ci -p 'test_signal_context.py' -v
+      - name: Test preregistered regime policy offline
+        shell: pwsh
+        run: py -3.12 -B -m unittest discover -s scripts/ci -p 'test_regime_research.py' -v
+      - name: Prepare isolated read-only symbol discovery adapter
+        shell: pwsh
+        run: |
+          py -3.12 -m venv (Join-Path $env:RUNNER_TEMP 'marketiris-discovery')
+          if ($LASTEXITCODE -ne 0) { throw 'Discovery venv creation failed' }
+          $python = Join-Path $env:RUNNER_TEMP 'marketiris-discovery/Scripts/python.exe'
+          & $python -m pip install --disable-pip-version-check --only-binary=:all: -r scripts/ci/requirements-symbol-discovery.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Discovery dependency installation failed' }
+      - name: Execute six generated and six real-requested observational scenarios
+        shell: pwsh
+        env:
+          MT5_INVESTOR_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+        run: ./scripts/ci/verify-broker.ps1 -Mode regimeresearch
+      - name: Upload H4 regime observation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mql5-regime-research
+          path: ci-artifacts/regimeresearch/
+          if-no-files-found: warn
+          retention-days: 7

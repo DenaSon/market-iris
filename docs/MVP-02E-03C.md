@@ -86,3 +86,7 @@ Prespecified screening proposal:
 ## Decision and scope
 
 H4 direction/strength filter is not justified. Normalized price location is the one proposed observation for fresh testing, not approved for implementation as a trading rule. This document records post-hoc evidence and a proposed preregistration only. The new windows have not been run, uncertainty on independent evidence has not been measured, and no new strategy has been validated. No EA, risk, execution, or CI runner changes in this increment.
+
+## Implementation follow-up
+
+Owner approved the observational follow-up. The fixed primary six generated runs are evaluated and reported before the six matched real-requested diagnostic runs. Both retain native evidence; failure of a real-history attempt does not erase the primary report and is a technical blocker, not evidence of actual replay. The runner enables context only for the existing tester, never the ADX filter. The Python report locks the three dates and policy, validates matched signal/H4 parity and native costs, and groups completed baseline positions. Calendar weeks with zero entries are included in the cluster bootstrap. Real results are diagnostic, never part of the primary decision. No EA or risk changes; native validation and research verdict remain pending CI.
