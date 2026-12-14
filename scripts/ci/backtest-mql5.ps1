@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][string]$CommonRoot,
     [Parameter(Mandatory)][string]$DataRoot,
     [Parameter(Mandatory)][hashtable]$Demo,
-    [Parameter(Mandatory)][string]$Symbol
+    [Parameter(Mandatory)][string]$Symbol,
+    [ValidateSet('development','holdout-01','holdout-02')][string]$Window='development'
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -18,19 +19,20 @@ $terminalExe=Join-Path $Portable 'terminal64.exe'
 $profiles=Join-Path $Portable 'MQL5/Profiles/Tester'
 $commonFiles=Join-Path $CommonRoot 'Files'
 New-Item -ItemType Directory -Force -Path $profiles,$commonFiles | Out-Null
-$out=Join-Path $Reports 'backtests'
+$plan=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'evaluation-plan.json') -Raw | ConvertFrom-Json
+$specs=@($plan.windows | Where-Object {$_.id -ceq $Window})
+if($plan.schema -ne 1 -or $specs.Count -ne 1){throw 'Invalid evaluation window'}
+$spec=$specs[0]
+$out=if($Window -eq 'development'){Join-Path $Reports 'backtests'}else{Join-Path $Reports "evaluation/$Window"}
 New-Item -ItemType Directory -Force -Path $out | Out-Null
-
-# Fixed experimental development interval; not an out-of-sample study.
-$from='2025.01.06'
-$to='2025.02.01'
+$from=$spec.from
+$to=$spec.to
 $start=[DateTimeOffset]::ParseExact($from,'yyyy.MM.dd',$ciCulture,[Globalization.DateTimeStyles]::AssumeUniversal).ToUnixTimeSeconds()
 $end=[DateTimeOffset]::ParseExact($to,'yyyy.MM.dd',$ciCulture,[Globalization.DateTimeStyles]::AssumeUniversal).ToUnixTimeSeconds()
-$cases=@(
-    @{name='signal-only'; execution=0; fast=9; slow=21},
-    @{name='baseline'; execution=1; fast=9; slow=21},
-    @{name='comparison'; execution=1; fast=12; slow=26}
-)
+if($start -ge $end){throw 'Invalid evaluation dates'}
+$cases=@($plan.scenarios)
+if($cases.Count -ne 3){throw 'Invalid evaluation scenario count'}
+Write-Host "EVALUATION WINDOW $Window role=$($spec.role) from=$from to=$to"
 
 function Read-Number($row,[string]$key) {
     $value=[double]::Parse([string]$row.$key,[Globalization.NumberStyles]::Float,$ciCulture)
@@ -194,7 +196,7 @@ ShutdownTerminal=1
     $pf=if($gl -lt 0){$gp/(-$gl)}else{$null}
     $winRate=if($trades -gt 0){100*$wins/$trades}else{$null}
     $results+= [pscustomobject]@{
-        scenario=$name;run_id=$id;source_commit=$env:GITHUB_SHA;compiler_version=$CompilerVersion;
+        scenario=$name;window=$Window;window_role=$spec.role;run_id=$id;source_commit=$env:GITHUB_SHA;compiler_version=$CompilerVersion;
         server=$row.server;canonical_symbol='EURUSD';symbol=$row.symbol;timeframe=$row.timeframe;currency=$row.currency;
         from_requested=$from;to_requested_exclusive=$to;
         first_tick_server_time=[DateTimeOffset]::FromUnixTimeSeconds([long]$first).ToString('yyyy-MM-dd HH:mm:ss');
@@ -221,8 +223,8 @@ foreach($r in @($baseline,$comparison)) {
         throw 'Scenario history differs; comparison is not valid'
     }
 }
-$lines=@('# MarketIris — historical integration smoke','',
-    'Fixed development interval, generated ticks, no execution delay. Not evidence of future profitability.','',
+$lines=@("# MarketIris — $Window",'',
+    "Role: $($spec.role); $from to $to (exclusive). Generated ticks, no execution delay. Not evidence of future profitability.",'',
     '| Scenario | Trades | Net P/L (USD) | Win rate (%) | Profit factor | Max equity drawdown (%) |',
     '| --- | ---: | ---: | ---: | ---: | ---: |')
 foreach($r in $results) {
@@ -232,4 +234,4 @@ foreach($r in $results) {
 }
 $lines | Set-Content -LiteralPath (Join-Path $out 'summary.md') -Encoding utf8
 if($env:GITHUB_STEP_SUMMARY){$lines | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY}
-Write-Host 'BACKTEST MATRIX PASS: 3 native historical runs; control did not trade.'
+Write-Host "BACKTEST MATRIX PASS: $Window; 3 native historical runs; control did not trade."

@@ -80,7 +80,16 @@ try {
     if($discoveryPython -and -not (Test-Path -LiteralPath $discoveryPython)){throw 'SYMBOL_DISCOVERY_ENVIRONMENT_MISSING'}
     $probe=& (Join-Path $PSScriptRoot 'broker-session.ps1') -Portable $portable -Reports $reports -Demo $demo -DiscoveryPython $discoveryPython
     if($Mode -eq 'backtest'){
-        & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion -CommonRoot $probe.common_path -DataRoot $probe.data_path -Demo $demo -Symbol $probe.symbol
+        $planPath=Join-Path $PSScriptRoot 'evaluation-plan.json'
+        $plan=Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json
+        foreach($window in $plan.windows){
+            & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion -CommonRoot $probe.common_path -DataRoot $probe.data_path -Demo $demo -Symbol $probe.symbol -Window $window.id
+        }
+        & $discoveryPython -B (Join-Path $PSScriptRoot 'evaluation_report.py') --plan $planPath --reports $reports --commit $env:GITHUB_SHA
+        if($LASTEXITCODE -ne 0){throw 'Evaluation evidence validation failed'}
+        if($env:GITHUB_STEP_SUMMARY){
+            Get-Content -LiteralPath (Join-Path $reports 'evaluation/evaluation.md') | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+        }
     }
 } finally {
     # GitHub-hosted ephemeral runner; never publish account config or terminal data.
