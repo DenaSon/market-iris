@@ -4,6 +4,7 @@
 #include <MarketIris/Positions/Exposure.mqh>
 #include <MarketIris/Execution/IntentLedger.mqh>
 #include <MarketIris/Logging/Logger.mqh>
+#include <MarketIris/Testing/TesterAudit.mqh>
 
 class CMIDemoExecution
 {
@@ -143,6 +144,7 @@ public:
 
       MqlTradeResult result={};
       const bool sent=OrderSend(request,result);
+      if(tester && sent) MI_AuditFill(request,result,quote);
       bool confirmed=false;
       if(sent && result.retcode==TRADE_RETCODE_DONE && result.deal>0 &&
          PositionSelect(config.symbol) && PositionsTotal()==1 && OrdersTotal()==0)
