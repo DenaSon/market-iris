@@ -6,8 +6,9 @@ param(
     [Parameter(Mandatory)][string]$DataRoot,
     [Parameter(Mandatory)][hashtable]$Demo,
     [Parameter(Mandatory)][string]$Symbol,
-    [ValidateSet('development','holdout-01','holdout-02','recent-coverage')][string]$Window='development',
-    [ValidateSet('generated','real')][string]$TickModel='generated'
+    [ValidatePattern('^[a-z0-9-]+$')][string]$Window='development',
+    [ValidateSet('generated','real')][string]$TickModel='generated',
+    [string]$ResearchSpec
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -20,11 +21,21 @@ $terminalExe=Join-Path $Portable 'terminal64.exe'
 $profiles=Join-Path $Portable 'MQL5/Profiles/Tester'
 $commonFiles=Join-Path $CommonRoot 'Files'
 New-Item -ItemType Directory -Force -Path $profiles,$commonFiles | Out-Null
-$plan=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'evaluation-plan.json') -Raw | ConvertFrom-Json
+if($ResearchSpec){
+    if($TickModel -ne 'generated' -or $Window -cnotmatch '^wf-(train-0[12]|forward-0[12]|final)$'){
+        throw 'Invalid research run configuration'
+    }
+    $plan=Get-Content -LiteralPath $ResearchSpec -Raw | ConvertFrom-Json
+    if(@($plan.windows).Count -ne 1){throw 'Research spec must contain exactly one window'}
+    $out=Join-Path $Reports "runs/$Window"
+}else{
+    if($Window -notin @('development','holdout-01','holdout-02','recent-coverage')){throw 'Invalid standard evaluation window'}
+    $plan=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'evaluation-plan.json') -Raw | ConvertFrom-Json
+    $out=if($TickModel -eq 'real'){Join-Path $Reports "real-ticks/$Window"}elseif($Window -eq 'development'){Join-Path $Reports 'backtests'}else{Join-Path $Reports "evaluation/$Window"}
+}
 $specs=@($plan.windows | Where-Object {$_.id -ceq $Window})
 if($plan.schema -ne 1 -or $specs.Count -ne 1){throw 'Invalid evaluation window'}
 $spec=$specs[0]
-$out=if($TickModel -eq 'real'){Join-Path $Reports "real-ticks/$Window"}elseif($Window -eq 'development'){Join-Path $Reports 'backtests'}else{Join-Path $Reports "evaluation/$Window"}
 $modelNumber=if($TickModel -eq 'real'){4}else{0}
 $modelName=if($TickModel -eq 'real'){'every_tick_real_requested'}else{'every_tick_generated'}
 $timeoutMs=if($TickModel -eq 'real'){720000}else{480000}
@@ -35,7 +46,17 @@ $start=[DateTimeOffset]::ParseExact($from,'yyyy.MM.dd',$ciCulture,[Globalization
 $end=[DateTimeOffset]::ParseExact($to,'yyyy.MM.dd',$ciCulture,[Globalization.DateTimeStyles]::AssumeUniversal).ToUnixTimeSeconds()
 if($start -ge $end){throw 'Invalid evaluation dates'}
 $cases=@($plan.scenarios)
-if($cases.Count -ne 3){throw 'Invalid evaluation scenario count'}
+$expectedCount=if($ResearchSpec -and $Window -match '^wf-train-'){5}else{3}
+if($cases.Count -ne $expectedCount){throw 'Invalid evaluation scenario count'}
+if($cases[0].name -ne 'signal-only' -or $cases[0].execution -ne 0){throw 'Missing inactive control'}
+$seenNames=@{}
+foreach($case in $cases){
+    if($case.name -cnotmatch '^[a-z0-9-]{1,40}$' -or $seenNames.ContainsKey($case.name) -or
+       $case.execution -notin @(0,1) -or $case.fast -lt 2 -or $case.slow -le $case.fast -or $case.slow -gt 100){
+        throw 'Invalid or duplicate scenario'
+    }
+    $seenNames[$case.name]=$true
+}
 Write-Host "EVALUATION WINDOW $Window role=$($spec.role) model=$modelName from=$from to=$to"
 
 function Read-Number($row,[string]$key) {
@@ -254,9 +275,9 @@ ShutdownTerminal=1
     foreach($audit in $auditFiles){Remove-Item -LiteralPath $audit.path -Force}
     Write-Host "BACKTEST PASS $name trades=$trades net=$net equity_dd_pct=$ddpct"
 }
-if($results.Count -ne 3) {throw 'Incomplete backtest matrix'}
-$baseline=$results[1];$comparison=$results[2];$control=$results[0]
-foreach($r in @($baseline,$comparison)) {
+if($results.Count -ne $expectedCount) {throw 'Incomplete backtest matrix'}
+$control=$results[0]
+foreach($r in ($results | Select-Object -Skip 1)) {
     if($r.server -ne $control.server -or $r.symbol -cne $control.symbol -or $r.ticks -ne $control.ticks -or
        $r.first_tick_server_time -ne $control.first_tick_server_time -or
        $r.last_tick_server_time -ne $control.last_tick_server_time) {
@@ -274,4 +295,4 @@ foreach($r in $results) {
 }
 $lines | Set-Content -LiteralPath (Join-Path $out 'summary.md') -Encoding utf8
 if($env:GITHUB_STEP_SUMMARY){$lines | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY}
-Write-Host "BACKTEST MATRIX PASS: $Window/$TickModel; 3 native historical runs; control did not trade."
+Write-Host "BACKTEST MATRIX PASS: $Window/$TickModel; $expectedCount native historical runs; control did not trade."

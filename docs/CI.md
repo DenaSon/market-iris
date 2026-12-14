@@ -30,3 +30,7 @@ The existing nine generated-tick cases are retained and repeated in native real-
 ## Run 21 data-availability follow-up
 
 Run 21 completed all 18 native simulations, but all nine Model=4 runs explicitly fell back to generated ticks. Preserve cost evidence and classify full-window fallback as unavailable for real-mode comparison. A recent fixed diagnostic week adds six native runs; 24 total. Only verified real replay contributes a model difference; fallback remains N/A. All three recent cases must prove real-tick evidence before CI passes. Historical coverage limitations remain separately reported. The 270-minute job bound accommodates 24 worst-case native test timeouts and setup. Missing actual recent data is a blocker requiring a verified data source.
+
+## MVP-02C walk-forward research
+
+After successful standard 24-run backtest/cost evidence, a separate `walkforward` job uses the same signed broker setup and native tester runner in generated-tick mode. The frozen plan adds 19 native runs, training cost audits, a SHA-256-bound training-only selection manifest, then forward and final runs. The integration gate now requires `walkforward` in addition to the prior jobs; no profitability threshold or live configuration change. See [MVP-02C](MVP-02C.md). Existing older real-tick gaps remain unresolved, as does live/demo fill validation.
