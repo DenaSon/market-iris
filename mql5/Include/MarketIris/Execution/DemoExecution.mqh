@@ -5,6 +5,7 @@
 #include <MarketIris/Execution/IntentLedger.mqh>
 #include <MarketIris/Logging/Logger.mqh>
 #include <MarketIris/Testing/TesterAudit.mqh>
+#include <MarketIris/Testing/SignalContext.mqh>
 
 class CMIDemoExecution
 {
@@ -13,6 +14,7 @@ private:
 
    void Reject(const SMarketIrisConfig &config,const SMarketIrisSignal &signal,const string reason)
    {
+      MI_ContextOutcome("BLOCKED",reason);
       MI_Log("WARN","ENTRY_BLOCKED",config.symbol,config.timeframe,"id="+signal.id+" reason="+reason);
    }
 
@@ -160,14 +162,21 @@ public:
                     MathAbs(PositionGetDouble(POSITION_TP)-request.tp)<=tolerance &&
                     MathAbs(PositionGetDouble(POSITION_VOLUME)-request.volume)<volume_step*0.1);
       }
+      const ulong audit_deal=(sent && result.retcode==TRADE_RETCODE_DONE?result.deal:0);
       if(confirmed && m_ledger.Confirm())
+      {
+         MI_ContextOutcome("CONFIRMED","",audit_deal);
          MI_Log("INFO","DEMO_ORDER_CONFIRMED",config.symbol,config.timeframe,
                 StringFormat("id=%s retcode=%u deal=%I64u volume=%.8f sl=%.10g tp=%.10g",
                              signal.id,result.retcode,result.deal,request.volume,request.sl,request.tp));
+      }
       else
+      {
+         MI_ContextOutcome("UNRESOLVED",StringFormat("TRADE_INTENT_UNRESOLVED_%u",result.retcode),audit_deal);
          MI_Log("ERROR","TRADE_INTENT_UNRESOLVED",config.symbol,config.timeframe,
                 StringFormat("id=%s retcode=%u deal=%I64u MANUAL_RECONCILIATION_REQUIRED",
                              signal.id,result.retcode,result.deal));
+      }
       m_ledger.Close();
    }
 };
