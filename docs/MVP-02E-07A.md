@@ -1,0 +1,32 @@
+# MVP-02E-07A — prospective native data collection
+
+Date: 2026-12-14. Base: bcb252dc1c42a06980aa4d07fd6e7360542f7c49. 06B-02 evidence: PR #26, CI 49350182776, artifact 16790276031. Trend continuation +0.26242 ATR proxy on 85 observations, only one of four months has >=30; no bootstrap or accepted strategy. Three reversal families rejected advancement (PR #25). Stop tuning on observed data. Collect new native quotes, not orders.
+
+## Scope and fixed collection window
+
+LiteFinance-MT5-Demo, exact XAUUSD_o, investor-only terminal, M15 observations and native bid/ask tick/M1 daily archive. Repository is PUBLIC: no future raw prices, signals, outcomes, account identifiers, passwords or archive paths in Git, public CI, GitHub artifacts or chat. Deploy only on a trusted Windows host with an authenticated dedicated investor-only terminal; no order APIs, EA or Strategy Tester used. Local storage outside repository, restricted filesystem permissions and private backup are operator responsibilities. Verify applicable broker data-use terms before archiving. No new VPS, account or paid service authorized.
+
+Protocol activation is explicit, after implementation verification/merge. Freeze actual UTC activation time, source commit and hashes of collector/dependency files, source symbol properties and policy in immutable activation.json. Start at the first UTC midnight strictly after activation; end exclusive 56 calendar days later. The start is determined before collecting any outcomes, not selected from price behavior. No historical reserve, 2026-12-14 or earlier, or incomplete activation day admitted. The eight-week observation window is a collection interval, NOT the required 02F eight-week executed demo validation. If collection fails or activation is late, document gaps; never shift dates to improve results. After end, allow up to seven days for delayed daily recovery; then stop. No performance evaluation in 07A.
+
+## Two separate evidence channels
+
+1. Live shadow observation: a polling process checks every 5 seconds. At each M15 boundary in the fixed interval, take at most one private snapshot within 60 seconds of nominal close, using a fresh native tick timestamp at or after the boundary and no later than actual capture clock. Retrieve 107 native M15 rates ending at the immediately preceding closed bar; validate chronological OHLC, exact closed-bar timestamp. Compute the existing baseline EMA9/21 and simple ATR14 from the exact finite-window seed/recurrence in EmaCross.mqh and Indicators.mqh (Python mirror, native parity not independently established here). ER20 state and separate volatility from 06B-02 use contiguous trailing bars only; unclassified when not ready. Record NONE as well as BUY/SELL, actual capture time, quote timestamp, state and input bar hash. No execution, no profit or future response computation. This is a timed Python shadow observation, not an EA signal/fill or first-tick guarantee. Missed observations remain missing, never fabricated from historical ticks; market closures and gaps not inferred as verified inactivity.
+2. Daily native archive: at/after 04:00 UTC next day, fetch only completed days inside the frozen interval, never open day. One archive per day, exact half-open UTC API range, native rates and ticks, compressed NumPy NPZ, SHA-256 manifest, native structural audit and quote/M1 OHLC reconciliation. Preserve bad-quality data with explicit status, do not treat as valid; API errors retry on future polls, with maximum seven-day recovery horizon from day end. Record UTC capture time and latency; later data is historical retrieval in a prospectively frozen period, not proof it was observed live. Empty days marked EMPTY_UNVERIFIED (not inferred market closures). Use atomic same-volume directory publication, no overwrite or replacement; verify existing archive hashes on status. Missing days/slots, actual delays and failures are inventory limitations, not silently imputed. No raw price paths exported to CI. Do not review directional outcomes during collection; status only counts and quality.
+
+## Operation
+
+On a trusted Windows host, after merge, clone/pin the collector revision, install Python 3.12 and pinned dependencies scripts/ci/requirements-symbol-discovery.txt. Start dedicated portable MT5 using the existing demo account's investor password, disable algorithmic trading, confirm chart history >=1,000,000. Use Windows account permissions to create a private local archive directory outside any repository, sync folder or public sharing. Configure correct UTC system clock. From repository:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r scripts/ci/requirements-symbol-discovery.txt
+.\.venv\Scripts\python.exe -B scripts/ci/prospective.py init --terminal "C:\PrivateMT5\terminal64.exe" --login <DEMO_LOGIN> --archive "D:\PrivateMarketIris\07A"
+.\.venv\Scripts\python.exe -B scripts/ci/prospective.py run --terminal "C:\PrivateMT5\terminal64.exe" --login <DEMO_LOGIN> --archive "D:\PrivateMarketIris\07A"
+.\.venv\Scripts\python.exe -B scripts/ci/prospective.py status --archive "D:\PrivateMarketIris\07A"
+```
+
+Replace paths/login with actual private local values; no password in command. Schedule the run command via Windows Task Scheduler at logon under the same Windows account running MT5, restart on failure, do not start duplicate instance; the collector also acquires a process lock. Keep terminal and host running; sleep/offline periods cannot count as live observations. Manual once command is supported for diagnostics/recovery, not a substitute for sustained polling. Status verifies hashes and lists counts only. No recurring public GitHub collector because repository public and ephemeral runners unsuitable for reliable live timing/private persistent storage. Archive privately with secure backups; avoid exposing the held-out outcome until a separate locked validation protocol is approved.
+
+## Acceptance
+
+07A implementation: offline fixtures pass, no writes into repository, no native order API, explicit activation, locked code/identity, temporal guards, durable immutable private archive, missingness and checksum reporting, safe single instance. Actual deployment/activation and first successful live capture/day archive require Windows host; CI fixtures are not a deployment. No claim of independent OOS acceptance, six-month real coverage, 200 independent trades or eight-week forward demo testing. Native live Python signal parity is a future check, not a license to trade. No new strategy.
