@@ -81,8 +81,12 @@ class RoutingTests(unittest.TestCase):
 
 class SelectiveTests(unittest.TestCase):
     def test_offline_reporting_and_tests(self):
-        for path in ("scripts/ci/loss_analysis.py","scripts/ci/signal_context.py","scripts/ci/test_adx_research.py"):
+        for path in ("scripts/ci/test_loss_analysis.py","scripts/ci/test_signal_context.py","scripts/ci/test_adx_research.py"):
             self.assertEqual(route([path]),dict(mode="offline",docs=False,gold=False,adx=False,comparison=False))
+
+    def test_shared_validators(self):
+        for path in ("scripts/ci/loss_analysis.py","scripts/ci/signal_context.py"):
+            self.assertEqual(route([path]),dict(mode="offline",docs=False,gold=True,adx=True,comparison=False))
 
     def test_docs_checker(self):
         self.assertEqual(classify(["scripts/ci/docs_check.py"]),("offline",True))
@@ -167,6 +171,22 @@ class ReuseTests(unittest.TestCase):
             for paths,event in ((["scripts/ci/ci_policy.py"],"push"),(["mql5/Experts/MarketIris.mq5"],"pull_request"),
                                 (None,"push"),(["docs/CI.md"],"push"),(["mql5/Experts/MarketIris.mq5"],"workflow_dispatch")):
                 self.assertEqual(reuse_evidence(paths,route(paths),event,"a"*40,"b"*40),"")
+
+    def test_reuse_verified_commit_and_fallback(self):
+        import json
+        proof,run,repo,base,parent,tree,selected=self.fixture()
+        head="f"*40
+        paths=["mql5/Experts/MarketIris.mq5"]
+        def download(args, **kwargs):
+            Path(args[args.index("--dir")+1],"proof.json").write_text(json.dumps(proof),encoding="utf-8")
+            return b""
+        valid=dict(tree=dict(sha=tree),parents=[dict(sha=base),dict(sha=parent)])
+        for commit,expected in ((valid,"1"),({**valid,"tree":{"sha":"e"*40}},"")):
+            with patch.dict(os.environ,{"GH_TOKEN":"fixture","GITHUB_REPOSITORY":repo}), \
+                 patch("ci_policy.git_text",side_effect=[f"{head} {base} {parent}",tree]), \
+                 patch("ci_policy.gh_json",side_effect=[{"workflow_runs":[run]},commit]), \
+                 patch("ci_policy.subprocess.check_output",side_effect=download):
+                self.assertEqual(reuse_evidence(paths,selected,"push",base,head),expected)
 
     @patch("ci_policy.git_text",return_value="b"*40+" "+"a"*40)
     def test_single_parent_falls_back(self,_):

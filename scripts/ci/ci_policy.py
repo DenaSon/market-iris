@@ -24,14 +24,16 @@ VERIFY_ONLY = {
     "scripts/ci/test-comparison-history-retry.ps1",
     "scripts/ci/verify-mql5.ps1",
 }
-# Read-only reporting/validation helpers: exercise all offline fixtures. No
-# production inputs or native runner changes; replay evidence at next research gate.
-OFFLINE_ONLY = PYTHON_TESTS | {"scripts/ci/loss_analysis.py", "scripts/ci/signal_context.py"}
+# Pure fixtures and presentation-only helpers need no broker access.
+# Context/position validators are shared research dependencies, not mere presentation.
+OFFLINE_ONLY = PYTHON_TESTS
 DOC_CHECK = {"scripts/ci/docs_check.py", ".github/workflows/docs.yml"}
 TARGETED = {
     "scripts/ci/adx_research.py": {"adx"},
     ".github/workflows/adx-research.yml": {"adx"},
     "scripts/ci/gold_research.py": {"gold", "adx"},
+    "scripts/ci/loss_analysis.py": {"gold", "adx"},
+    "scripts/ci/signal_context.py": {"gold", "adx"},
     ".github/workflows/gold-research.yml": {"gold"},
     "scripts/ci/symbol_comparison.py": set(EXPERIMENTS),
     ".github/workflows/symbol-comparison.yml": {"comparison"},
@@ -155,7 +157,7 @@ def git_text(*args):
 
 
 def gh_json(endpoint):
-    return json.loads(subprocess.check_output(["gh","api",endpoint], stderr=subprocess.PIPE))
+    return json.loads(subprocess.check_output(["gh","api",endpoint], stderr=subprocess.PIPE,timeout=30))
 
 
 def proof_matches(proof, run, repo, base, parent, tree, selected):
@@ -200,7 +202,11 @@ def reuse_evidence(paths, selected, event, base, head):
                         stderr=subprocess.PIPE,timeout=60)
                     proof=json.loads((Path(folder)/"proof.json").read_text(encoding="utf-8"))
                     if proof_matches(proof,run,repo,base,parent,tree,selected):
-                        return str(run["id"])
+                        # Verify the retained tested commit itself, not just its JSON claim.
+                        tested=gh_json(f"repos/{repo}/git/commits/{proof['tested_sha']}")
+                        if (tested.get("tree",{}).get("sha")==tree and
+                            [v.get("sha") for v in tested.get("parents",[])]==[base,parent]):
+                            return str(run["id"])
                 except (OSError,ValueError,KeyError,subprocess.SubprocessError):
                     continue
     except (OSError,ValueError,KeyError,subprocess.SubprocessError):
