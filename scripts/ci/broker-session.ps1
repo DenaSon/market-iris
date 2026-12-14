@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory)][string]$Portable,
     [Parameter(Mandatory)][string]$Reports,
     [Parameter(Mandatory)][hashtable]$Demo,
-    [string]$DiscoveryPython
+    [string]$DiscoveryPython,
+    [ValidateSet('EURUSD','XAUUSD')][string]$Canonical='EURUSD'
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -68,10 +69,11 @@ try{
         Remove-Item -LiteralPath $resolution -Force -ErrorAction SilentlyContinue
         $script=Join-Path $PSScriptRoot 'discover_symbols.py'
         $args=@(('-B'),('"{0}"' -f $script),'--terminal',('"{0}"' -f (Join-Path $Portable 'terminal64.exe')),
-                '--login',$Demo.Login,'--server',$Demo.Server,'--reports',('"{0}"' -f $Reports))
-        if($Demo.ContainsKey('SymbolOverride') -and $Demo.SymbolOverride){
-            if($Demo.SymbolOverride -cnotmatch '^[A-Za-z0-9._#-]{1,63}$'){throw 'Invalid SymbolOverride'}
-            $args+=@('--preferred',$Demo.SymbolOverride)
+                '--login',$Demo.Login,'--server',$Demo.Server,'--canonical',$Canonical,'--reports',('"{0}"' -f $Reports))
+        $overrideKey=if($Canonical -eq 'XAUUSD'){'GoldSymbolOverride'}else{'SymbolOverride'}
+        if($Demo.ContainsKey($overrideKey) -and $Demo[$overrideKey]){
+            if($Demo[$overrideKey] -cnotmatch '^[A-Za-z0-9._#-]{1,63}$'){throw 'Invalid SymbolOverride'}
+            $args+=@('--preferred',$Demo[$overrideKey])
         }
         Write-Host 'SYMBOL DISCOVERY START'
         $discover=Start-Process -FilePath $DiscoveryPython -ArgumentList $args -PassThru -NoNewWindow
@@ -83,7 +85,7 @@ try{
             throw 'SYMBOL_DISCOVERY_FAILED: see catalog and adapter output'
         }
         $resolved=Get-Content -LiteralPath $resolution -Raw | ConvertFrom-Json
-        if($resolved.schema -ne 1 -or $resolved.canonical -cne 'EURUSD' -or
+        if($resolved.schema -ne 1 -or $resolved.canonical -cne $Canonical -or
            $resolved.server -cne $Demo.Server -or $resolved.symbol -cnotmatch '^[A-Za-z0-9._#-]{1,63}$' -or
            [string]::IsNullOrWhiteSpace($resolved.common_path) -or
            [IO.Path]::GetFullPath($resolved.data_path) -ne [IO.Path]::GetFullPath($Portable)){
@@ -113,6 +115,6 @@ try{
 # The unique native tester CSV remains mandatory evidence; a wrong path cannot pass.
 $common=Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'MetaQuotes/Terminal/Common'
 if($DiscoveryPython){
-    return @{common_path=$resolved.common_path;data_path=$resolved.data_path;symbol=$resolved.symbol}
+    return @{common_path=$resolved.common_path;data_path=$resolved.data_path;symbol=$resolved.symbol;properties=$resolved.properties;canonical=$resolved.canonical}
 }
 return @{common_path=$common;data_path=$Portable}
