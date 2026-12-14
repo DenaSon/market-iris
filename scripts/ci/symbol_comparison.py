@@ -6,10 +6,11 @@ import math
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 from cost_audit import audit_case, actual_real_evidence
 from evaluation_report import load_json
-from symbol_resolver import SAFE_NAME
+from symbol_resolver import SAFE_NAME, eligible
 
 SYMBOLS = ("EURUSD", "XAUUSD")
 SCENARIOS = [
@@ -52,8 +53,17 @@ def resolution(root, canonical):
             raise ValueError("Invalid contract property: " + key)
     if p["volume_max"] < p["volume_min"]:
         raise ValueError("Invalid volume range")
-    if p["calc_mode"] not in ((0, 3, 4, 5) if canonical == "XAUUSD" else (0, 5)):
-        raise ValueError("Unexpected calculation mode")
+    # Revalidate the actual catalog identity with the same resolver policy.
+    # The report must not silently accept a different contract or a stale alias.
+    identity = r["identity"]
+    instrument = SimpleNamespace(
+        name=r["symbol"], currency_base=identity["currency_base"],
+        currency_profit=identity["currency_profit"],
+        custom=identity["custom"], trade_mode=identity["trade_mode"],
+        trade_calc_mode=p["calc_mode"], trade_contract_size=p["contract_size"],
+    )
+    if not eligible(instrument, canonical[:3], canonical[3:], server=r["server"]):
+        raise ValueError("Unexpected symbol identity or calculation mode")
     return r
 
 
