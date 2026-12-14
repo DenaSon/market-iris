@@ -40,7 +40,7 @@ jobs:
       - name: Test native journal evidence parser
         shell: pwsh
         run: ./scripts/ci/test-broker-journal.ps1
-      - name: Test symbol resolution and evaluation evidence (offline)
+      - name: Test symbol resolution, evaluation and cost evidence (offline)
         shell: pwsh
         run: py -3.12 -B -m unittest discover -s scripts/ci -p 'test_*.py' -v
       - name: Compile and run 68 native assertions (offline)
@@ -84,7 +84,7 @@ jobs:
     name: backtest
     needs: [verify, broker]
     runs-on: windows-2022
-    timeout-minutes: 95
+    timeout-minutes: 210
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -98,7 +98,7 @@ jobs:
           $python = Join-Path $env:RUNNER_TEMP 'marketiris-discovery/Scripts/python.exe'
           & $python -m pip install --disable-pip-version-check --only-binary=:all: -r scripts/ci/requirements-symbol-discovery.txt
           if ($LASTEXITCODE -ne 0) { throw 'Discovery dependency installation failed' }
-      - name: Reconnect, resolve symbol and run three historical windows
+      - name: Reconnect and run 18 native cost and tick-model scenarios
         shell: pwsh
         env:
           MT5_INVESTOR_PASSWORD: ${{ secrets.MT5_PASSWORD }}
