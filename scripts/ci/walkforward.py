@@ -72,7 +72,7 @@ def load_window(reports, run_spec, commit, *, audit=True):
     return validate_rows(rows, run_spec, commit, directory if audit else None)
 
 
-def validate_rows(rows, run_spec, commit, directory=None):
+def validate_rows(rows, run_spec, commit, directory=None, *, expected_context=None, allow_no_trade=False):
     w = run_spec["windows"][0]
     cases = run_spec["scenarios"]
     if len(rows) != len(cases) or [r["scenario"] for r in rows] != [c["name"] for c in cases]:
@@ -83,7 +83,7 @@ def validate_rows(rows, run_spec, commit, directory=None):
     seen = set()
     for row, case in zip(rows, cases):
         expected = {
-            **COMMON, "source_commit": commit, "window": w["id"], "window_role": w["role"],
+            **COMMON, **(expected_context or {}), "source_commit": commit, "window": w["id"], "window_role": w["role"],
             "from_requested": w["from"], "to_requested_exclusive": w["to"],
             "fast_ema": case["fast"], "slow_ema": case["slow"],
         }
@@ -109,6 +109,9 @@ def validate_rows(rows, run_spec, commit, directory=None):
         if not case["execution"]:
             if row["trades"] or row["deals"] or abs(row["net_profit"]) > 1e-6:
                 raise ValueError("Inactive scenario traded")
+        elif allow_no_trade and row["trades"] == 0:
+            if row["deals"] or abs(row["net_profit"]) > 1e-6:
+                raise ValueError("No-trade scenario contains activity")
         elif row["trades"] < 1 or row["deals"] < 2:
             raise ValueError("Execution path not exercised")
         if directory is not None:
