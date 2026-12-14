@@ -1,6 +1,6 @@
 import copy
 import unittest
-from cost_audit import audit_execution, history_evidence
+from cost_audit import audit_execution, history_evidence, actual_real_evidence, require_recent_coverage
 
 
 def deal(ticket, kind, entry="", price="0", profit="0", commission="0", swap="0", fee="0"):
@@ -128,6 +128,50 @@ class CostAuditTests(unittest.TestCase):
         row = copy.deepcopy(fixture()[0])
         row["model"] = "every_tick_generated"
         self.assertEqual(history_evidence(HTML, "", row)["real_tick_coverage"], "generated_ticks")
+
+    def test_explicit_full_fallback_is_not_real_comparison(self):
+        row = fixture()[0]
+        journal = (
+            "Tester\tEURUSD_o,M15 (Demo): generating based on real ticks\n"
+            "Ticks\tEURUSD_o : 2025.01.06 00:00 - 2025.02.01 00:00  no real ticks, every tick generation used"
+        )
+        result = history_evidence(HTML.replace("100%", "0% real ticks"), journal, row)
+        self.assertEqual(result["real_tick_coverage"], "generated_fallback_no_real_ticks")
+        self.assertFalse(actual_real_evidence(row, {**row, **result}))
+
+    def test_full_fallback_conflicting_positive_report_rejected(self):
+        journal = JOURNAL + "\nEURUSD_o : 2025.01.06 00:00 - 2025.02.01 00:00 no real ticks, every tick generation used"
+        with self.assertRaisesRegex(ValueError, "Contradictory"):
+            history_evidence(HTML.replace("100%", "50% real ticks"), journal, fixture()[0])
+
+    def test_other_symbol_fallback_not_accepted(self):
+        journal = "Tester\tEURUSD_o,M15 (Demo): generating based on real ticks\nGBPUSD : 2025.01.06 00:00 - 2025.02.01 00:00 no real ticks, every tick generation used"
+        with self.assertRaisesRegex(ValueError, "No native evidence"):
+            history_evidence(HTML, journal, fixture()[0])
+
+    def test_documented_ticks_data_begins_supported(self):
+        row = fixture()[0]
+        evidence = history_evidence(HTML, JOURNAL.replace("real ticks begin from", "ticks data begins from"), row)
+        self.assertEqual(evidence["real_ticks_begin_date"], "2025.01.01")
+
+    def test_same_tick_count_and_start_date_not_sufficient(self):
+        row = fixture()[0]
+        result = history_evidence(HTML, JOURNAL, row)
+        self.assertFalse(actual_real_evidence(row, {**row, **result}))
+        self.assertTrue(actual_real_evidence({**row, "ticks": 999}, {**row, **result}))
+
+    def test_explicit_positive_native_label_is_evidence(self):
+        row = fixture()[0]
+        result = history_evidence(HTML.replace("100%", "95% real ticks"), JOURNAL, row)
+        self.assertTrue(actual_real_evidence(row, {**row, **result}))
+
+    def test_recent_gate_requires_all_three_verified_scenarios(self):
+        rows = [dict(window="recent-coverage", scenario=s, actual_real_tick_evidence=True)
+                for s in ("signal-only", "baseline", "comparison")]
+        self.assertTrue(require_recent_coverage(rows))
+        self.assertFalse(require_recent_coverage(rows[:2]))
+        rows[0]["actual_real_tick_evidence"] = False
+        self.assertFalse(require_recent_coverage(rows))
 
 
 if __name__ == "__main__":
