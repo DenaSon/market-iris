@@ -1,0 +1,117 @@
+name: MarketIris research
+
+on:
+  workflow_call:
+    secrets:
+      MT5_PASSWORD:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  broker:
+    name: broker
+    runs-on: windows-2022
+    timeout-minutes: 15
+    # Fork pull requests never receive account access. No pull_request_target.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify demo authorization from native terminal journal
+        shell: pwsh
+        env:
+          MT5_INVESTOR_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+        run: ./scripts/ci/verify-broker.ps1 -Mode connection
+      - name: Upload broker diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: broker-diagnostics
+          path: ci-artifacts/connection/
+          if-no-files-found: warn
+          retention-days: 7
+
+  backtest:
+    name: backtest
+    needs: broker
+    runs-on: windows-2022
+    timeout-minutes: 270
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare isolated read-only symbol discovery adapter
+        shell: pwsh
+        run: |
+          py -3.12 -m venv (Join-Path $env:RUNNER_TEMP 'marketiris-discovery')
+          if ($LASTEXITCODE -ne 0) { throw 'Discovery venv creation failed' }
+          $python = Join-Path $env:RUNNER_TEMP 'marketiris-discovery/Scripts/python.exe'
+          & $python -m pip install --disable-pip-version-check --only-binary=:all: -r scripts/ci/requirements-symbol-discovery.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Discovery dependency installation failed' }
+      - name: Reconnect and run 24 native cost and tick-model scenarios
+        shell: pwsh
+        env:
+          MT5_INVESTOR_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+        run: ./scripts/ci/verify-broker.ps1 -Mode backtest
+      - name: Upload backtest reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mql5-backtests
+          path: ci-artifacts/backtest/
+          if-no-files-found: warn
+          retention-days: 7
+
+  walkforward:
+    name: walkforward
+    needs: [broker, backtest]
+    runs-on: windows-2022
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare isolated read-only symbol discovery adapter
+        shell: pwsh
+        run: |
+          py -3.12 -m venv (Join-Path $env:RUNNER_TEMP 'marketiris-discovery')
+          if ($LASTEXITCODE -ne 0) { throw 'Discovery venv creation failed' }
+          $python = Join-Path $env:RUNNER_TEMP 'marketiris-discovery/Scripts/python.exe'
+          & $python -m pip install --disable-pip-version-check --only-binary=:all: -r scripts/ci/requirements-symbol-discovery.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Discovery dependency installation failed' }
+      - name: Train, lock and evaluate 19 native research scenarios
+        shell: pwsh
+        env:
+          MT5_INVESTOR_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+        run: ./scripts/ci/verify-broker.ps1 -Mode walkforward
+      - name: Upload walk-forward evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mql5-walkforward
+          path: ci-artifacts/walkforward/
+          if-no-files-found: warn
+          retention-days: 7
+
+  research-gate:
+    name: research-gate
+    needs: [broker, backtest, walkforward]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require actual success of every research stage
+        env:
+          BROKER_RESULT: ${{ needs.broker.result }}
+          BACKTEST_RESULT: ${{ needs.backtest.result }}
+          WALKFORWARD_RESULT: ${{ needs.walkforward.result }}
+        shell: bash
+        run: |
+          printf 'Broker=%s Backtest=%s Walkforward=%s\n' "$BROKER_RESULT" "$BACKTEST_RESULT" "$WALKFORWARD_RESULT"
+          test "$BROKER_RESULT" = success && test "$BACKTEST_RESULT" = success && test "$WALKFORWARD_RESULT" = success
