@@ -38,7 +38,7 @@ class EvaluationTests(unittest.TestCase):
 
     def test_complete_negative_results_are_valid(self):
         rows = collect(PLAN, fixture(), COMMIT)
-        self.assertEqual(len(rows), 9)
+        self.assertEqual(len(rows), 12)
         self.assertEqual(rows[1]["return_pct"], -1)
         self.assertIn("CI success", markdown(rows))
 
