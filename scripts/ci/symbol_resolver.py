@@ -1,18 +1,22 @@
 """Deterministic, dependency-free policy for resolving a broker's FX symbol."""
+import math
 import re
 
 SAFE_NAME = re.compile(r"[A-Za-z0-9._#-]{1,63}\Z")
 
 
 def eligible(symbol, base, quote):
-    # MT5 ENUM_SYMBOL_CALC_MODE: FOREX=0, FOREX_NO_LEVERAGE=5.
+    # MT5: FOREX=0, CFD=3, CFDLEVERAGE=4, FOREX_NO_LEVERAGE=5.
+    # Only the explicit XAU/USD pair may use the supported CFD modes.
+    modes = (0, 3, 4, 5) if (base, quote) == ("XAU", "USD") else (0, 5)
     # SYMBOL_TRADE_MODE_FULL=4; exclude custom, close-only and disabled symbols.
     return (
         symbol.currency_base == base
         and symbol.currency_profit == quote
         and not symbol.custom
-        and symbol.trade_calc_mode in (0, 5)
+        and symbol.trade_calc_mode in modes
         and symbol.trade_mode == 4
+        and math.isfinite(symbol.trade_contract_size)
         and symbol.trade_contract_size > 0
         and SAFE_NAME.fullmatch(symbol.name) is not None
     )
