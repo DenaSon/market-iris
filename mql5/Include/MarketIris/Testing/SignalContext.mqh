@@ -89,7 +89,7 @@ int mi_context_file=INVALID_HANDLE;
 long mi_context_rows=0,mi_context_buy=0,mi_context_sell=0,mi_context_none=0,mi_context_pending=0;
 datetime mi_context_asof=0;
 double mi_context_bid=0,mi_context_ask=0;
-string mi_context_status="",mi_context_reason="";
+string mi_context_status="",mi_context_reason="",mi_context_id="";
 ulong mi_context_deal=0;
 
 string MI_ContextNum(const double value){return DoubleToString(value,10);}
@@ -120,6 +120,7 @@ void MI_ContextStart(const string id,const bool requested)
    MI_ContextClose();
    mi_context_enabled=requested && MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_OPTIMIZATION) && id!="";
    mi_context_valid=true;
+   mi_context_id=id;
    mi_context_rows=0;mi_context_buy=0;mi_context_sell=0;mi_context_none=0;mi_context_pending=0;
    if(!mi_context_enabled) return;
    mi_context_file=FileOpen("marketiris-context-"+id+".csv",FILE_COMMON|FILE_WRITE|FILE_TXT|FILE_ANSI);
@@ -155,7 +156,7 @@ void MI_ContextOutcome(const string status,const string reason,const ulong deal=
    mi_context_deal=deal;
 }
 
-void MI_ContextRecord(const string id,const SMarketIrisConfig &config,const SMarketIrisSignal &signal,const MqlRates &rates[])
+void MI_ContextRecord(const SMarketIrisConfig &config,const SMarketIrisSignal &signal,const MqlRates &rates[])
 {
    if(!mi_context_enabled) return;
    mi_context_rows++;
@@ -164,13 +165,14 @@ void MI_ContextRecord(const string id,const SMarketIrisConfig &config,const SMar
    else mi_context_none++;
    if(mi_context_file==INVALID_HANDLE || mi_context_status=="PENDING"){mi_context_valid=false;return;}
    SMIContextFeatures local,h1,h4;
+   ZeroMemory(local);ZeroMemory(h1);ZeroMemory(h4);
    const bool local_ready=config.timeframe==PERIOD_M15 && MI_ContextFeatures(rates,local) &&
                           local.bar==signal.bar_time && MI_ContextClosed(local.bar,900,mi_context_asof);
    // Higher-TF reads occur AFTER the existing execution path. No feature
    // influences strategy, quote guards, OrderCheck or OrderSend.
    const bool h1_ready=MI_ContextHigher(config.symbol,PERIOD_H1,mi_context_asof,h1);
    const bool h4_ready=MI_ContextHigher(config.symbol,PERIOD_H4,mi_context_asof,h4);
-   const string row=id+";"+IntegerToString((long)signal.bar_time)+";"+IntegerToString((long)mi_context_asof)+";"+
+   const string row=mi_context_id+";"+IntegerToString((long)signal.bar_time)+";"+IntegerToString((long)mi_context_asof)+";"+
        signal.id+";"+MI_ActionName(signal.action)+";"+signal.reason+";"+mi_context_status+";"+mi_context_reason+";"+
        StringFormat("%I64u",mi_context_deal)+";"+(mi_context_quote?"READY":"UNAVAILABLE")+";"+
        (mi_context_quote?MI_ContextNum(mi_context_bid):"")+";"+(mi_context_quote?MI_ContextNum(mi_context_ask):"")+";"+
