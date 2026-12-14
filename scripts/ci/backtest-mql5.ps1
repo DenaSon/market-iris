@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory)][string]$DataRoot,
     [Parameter(Mandatory)][hashtable]$Demo,
     [Parameter(Mandatory)][string]$Symbol,
-    [ValidateSet('development','holdout-01','holdout-02')][string]$Window='development'
+    [ValidateSet('development','holdout-01','holdout-02','recent-coverage')][string]$Window='development',
+    [ValidateSet('generated','real')][string]$TickModel='generated'
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -23,7 +24,10 @@ $plan=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'evaluation-plan.json') 
 $specs=@($plan.windows | Where-Object {$_.id -ceq $Window})
 if($plan.schema -ne 1 -or $specs.Count -ne 1){throw 'Invalid evaluation window'}
 $spec=$specs[0]
-$out=if($Window -eq 'development'){Join-Path $Reports 'backtests'}else{Join-Path $Reports "evaluation/$Window"}
+$out=if($TickModel -eq 'real'){Join-Path $Reports "real-ticks/$Window"}elseif($Window -eq 'development'){Join-Path $Reports 'backtests'}else{Join-Path $Reports "evaluation/$Window"}
+$modelNumber=if($TickModel -eq 'real'){4}else{0}
+$modelName=if($TickModel -eq 'real'){'every_tick_real_requested'}else{'every_tick_generated'}
+$timeoutMs=if($TickModel -eq 'real'){720000}else{480000}
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 $from=$spec.from
 $to=$spec.to
@@ -32,7 +36,7 @@ $end=[DateTimeOffset]::ParseExact($to,'yyyy.MM.dd',$ciCulture,[Globalization.Dat
 if($start -ge $end){throw 'Invalid evaluation dates'}
 $cases=@($plan.scenarios)
 if($cases.Count -ne 3){throw 'Invalid evaluation scenario count'}
-Write-Host "EVALUATION WINDOW $Window role=$($spec.role) from=$from to=$to"
+Write-Host "EVALUATION WINDOW $Window role=$($spec.role) model=$modelName from=$from to=$to"
 
 function Read-Number($row,[string]$key) {
     $value=[double]::Parse([string]$row.$key,[Globalization.NumberStyles]::Float,$ciCulture)
@@ -44,10 +48,17 @@ $results=@()
 foreach($case in $cases) {
     $name=$case.name
     $id=[guid]::NewGuid().ToString('N')
+    $stem="marketiris-$Window-$TickModel-$name"
+    $auditPrefix=Join-Path $commonFiles "marketiris-audit-$id"
+    $auditFiles=@(
+        @{path="$auditPrefix-deals.csv";name='audit-deals.csv'},
+        @{path="$auditPrefix-fills.csv";name='audit-fills.csv'},
+        @{path="$auditPrefix-quotes.csv";name='audit-quotes.csv'}
+    )
     $caseDir=Join-Path $out $name
     New-Item -ItemType Directory -Force -Path $caseDir | Out-Null
     $marker=Join-Path $commonFiles "marketiris-backtest-$id.csv"
-    $presetName="marketiris-$name.set"
+    $presetName="$stem.set"
     $preset=Join-Path $profiles $presetName
     $enabled=if($case.execution -eq 1){'true'}else{'false'}
     @"
@@ -69,9 +80,9 @@ InpMagic=20260101
 InpBacktestRunId=$id
 "@ | Set-Content -LiteralPath $preset -Encoding ascii
     Copy-Item $preset $caseDir
-    $reportName="marketiris-$name.htm"
+    $reportName="$stem.htm"
     $report=Join-Path $Portable $reportName
-    $ini=Join-Path $Portable "marketiris-$name.ini"
+    $ini=Join-Path $Portable "$stem.ini"
     @"
 [Common]
 Login=$($Demo.Login)
@@ -89,7 +100,7 @@ Expert=MarketIris.ex5
 ExpertParameters=$presetName
 Symbol=$Symbol
 Period=M15
-Model=0
+Model=$modelNumber
 ExecutionMode=0
 Optimization=0
 ForwardMode=0
@@ -108,19 +119,36 @@ ShutdownTerminal=1
 "@ | Set-Content -LiteralPath $ini -Encoding ascii
     # Do not publish the runtime INI containing account access.
     (Get-Content -LiteralPath $ini | Where-Object { $_ -notmatch '^(Login|Password)=' }) |
-        Set-Content -LiteralPath (Join-Path $caseDir "marketiris-$name.ini") -Encoding ascii
+        Set-Content -LiteralPath (Join-Path $caseDir "$stem.ini") -Encoding ascii
     Remove-Item -LiteralPath $report,$marker -Force -ErrorAction SilentlyContinue
-    Write-Host "BACKTEST START $name run=$id"
+    # Snapshot line offsets before launch, so quality evidence cannot come from an earlier run.
+    $logRoots=@((Join-Path $Portable 'Tester'),(Join-Path $Portable 'Logs'),
+                (Join-Path $DataRoot 'Tester'),(Join-Path $DataRoot 'Logs')) | Select-Object -Unique
+    $logOffsets=@{}
+    foreach($logRoot in $logRoots){
+        if(Test-Path -LiteralPath $logRoot){
+            Get-ChildItem -LiteralPath $logRoot -Filter '*.log' -File -Recurse | ForEach-Object {
+                $logOffsets[$_.FullName]=@(Get-Content -LiteralPath $_.FullName -ErrorAction SilentlyContinue).Count
+            }
+        }
+    }
+    $historyEvidence=Join-Path $caseDir 'history-evidence.log'
+    Set-Content -LiteralPath $historyEvidence -Value '' -Encoding utf8
+    foreach($audit in $auditFiles){Remove-Item -LiteralPath $audit.path -Force -ErrorAction SilentlyContinue}
+    Write-Host "BACKTEST START $Window $TickModel $name run=$id"
     $process=Start-Process -FilePath $terminalExe -WorkingDirectory $Portable -ArgumentList @('/portable',('/config:"{0}"' -f $ini)) -PassThru
     try {
-        if(-not $process.WaitForExit(480000)) {
+        if(-not $process.WaitForExit($timeoutMs)) {
             Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
             throw "Strategy Tester timed out: $name"
         }
         Write-Host "TESTER PROCESS EXIT code=$($process.ExitCode)"
     } finally {
         if(Test-Path -LiteralPath $marker) {Copy-Item $marker (Join-Path $caseDir 'native-statistics.csv')}
-        Get-ChildItem -LiteralPath $Portable -File -Filter "marketiris-$name*" |
+        foreach($audit in $auditFiles){
+            if(Test-Path -LiteralPath $audit.path){Copy-Item -LiteralPath $audit.path -Destination (Join-Path $caseDir $audit.name)}
+        }
+        Get-ChildItem -LiteralPath $Portable -File -Filter "$stem*" |
             Where-Object {$_.Extension -in @('.htm','.html','.png','.gif','.jpg')} |
             Copy-Item -Destination $caseDir
         # Preserve diagnostic excerpts even when startup/history download fails.
@@ -131,6 +159,14 @@ ShutdownTerminal=1
             if(Test-Path -LiteralPath $logRoot) {
                 Get-ChildItem -LiteralPath $logRoot -Filter '*.log' -File -Recurse |
                     ForEach-Object {
+                        $allLines=@(Get-Content -LiteralPath $_.FullName -ErrorAction SilentlyContinue)
+                        $offset=if($logOffsets.ContainsKey($_.FullName)){$logOffsets[$_.FullName]}else{0}
+                        if($offset -gt $allLines.Count){$offset=0}
+                        $allLines | Select-Object -Skip $offset |
+                            Where-Object {$_ -match '(?i)real ticks|real tick|ticks data begins|history ticks|ticks downloaded|tick generating|tick generation|generating based|ticks synchronized|minute bars|history quality|ticks,.*bars generated|tick volumes|tick data|testing of|InpBacktestRunId'} |
+                            Where-Object {$_ -notmatch '(?i)password|credential|token|secret'} |
+                            ForEach-Object {$_.Replace($investorPassword,'[redacted]').Replace($Demo.Login,'[redacted]')} |
+                            Add-Content -LiteralPath $historyEvidence -Encoding utf8
                         # Redact account identifiers and access before publishing diagnostic output.
                         Get-Content -LiteralPath $_.FullName -Tail 250 |
                             Where-Object {$_ -match '(?i)Tester|MarketIris|history|synchroniz|error|failed|testing|ticks|quality|account|authoriz|login|connect|agent|symbol|shutdown|config'} |
@@ -152,6 +188,9 @@ ShutdownTerminal=1
         throw "Missing fresh native statistics or MT5 HTML report: $name; see tester diagnostics"
     }
     if($process.ExitCode -ne 0){throw "Strategy Tester exited unsuccessfully: $name code=$($process.ExitCode)"}
+    foreach($audit in $auditFiles){
+        if(-not (Test-Path -LiteralPath $audit.path)){throw "Missing native cost audit: $($audit.name) in $Window/$TickModel/$name"}
+    }
     $rows=@(Import-Csv -LiteralPath $marker -Delimiter ';')
     if($rows.Count -ne 1) {throw "Expected exactly one native result: $name"}
     $row=$rows[0]
@@ -201,7 +240,7 @@ ShutdownTerminal=1
         from_requested=$from;to_requested_exclusive=$to;
         first_tick_server_time=[DateTimeOffset]::FromUnixTimeSeconds([long]$first).ToString('yyyy-MM-dd HH:mm:ss');
         last_tick_server_time=[DateTimeOffset]::FromUnixTimeSeconds([long]$last).ToString('yyyy-MM-dd HH:mm:ss');
-        model='every_tick_generated';execution_mode='no_delay';deposit=10000;leverage=100;
+        model=$modelName;execution_mode='no_delay';deposit=10000;leverage=100;
         execution_enabled=($case.execution -eq 1);fast_ema=$case.fast;slow_ema=$case.slow;
         risk_pct=0.5;daily_loss_pct=2;max_lots=0.1;stop_atr=2;reward_ratio=2;
         ticks=[long]$ticks;trades=[long]$trades;deals=[long]$deals;winning_trades=[long]$wins;
@@ -212,6 +251,7 @@ ShutdownTerminal=1
     ConvertTo-Json -InputObject @($results) -Depth 5 | Set-Content -LiteralPath (Join-Path $out 'summary.json') -Encoding utf8
     $results | Export-Csv -LiteralPath (Join-Path $out 'summary.csv') -NoTypeInformation -Encoding utf8
     Remove-Item -LiteralPath $marker -Force
+    foreach($audit in $auditFiles){Remove-Item -LiteralPath $audit.path -Force}
     Write-Host "BACKTEST PASS $name trades=$trades net=$net equity_dd_pct=$ddpct"
 }
 if($results.Count -ne 3) {throw 'Incomplete backtest matrix'}
@@ -224,7 +264,7 @@ foreach($r in @($baseline,$comparison)) {
     }
 }
 $lines=@("# MarketIris — $Window",'',
-    "Role: $($spec.role); $from to $to (exclusive). Generated ticks, no execution delay. Not evidence of future profitability.",'',
+    "Role: $($spec.role); $from to $to (exclusive). Model: $modelName, no execution delay. Not evidence of future profitability.",'',
     '| Scenario | Trades | Net P/L (USD) | Win rate (%) | Profit factor | Max equity drawdown (%) |',
     '| --- | ---: | ---: | ---: | ---: | ---: |')
 foreach($r in $results) {
@@ -234,4 +274,4 @@ foreach($r in $results) {
 }
 $lines | Set-Content -LiteralPath (Join-Path $out 'summary.md') -Encoding utf8
 if($env:GITHUB_STEP_SUMMARY){$lines | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY}
-Write-Host "BACKTEST MATRIX PASS: $Window; 3 native historical runs; control did not trade."
+Write-Host "BACKTEST MATRIX PASS: $Window/$TickModel; 3 native historical runs; control did not trade."

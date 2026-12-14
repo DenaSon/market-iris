@@ -82,13 +82,25 @@ try {
     if($Mode -eq 'backtest'){
         $planPath=Join-Path $PSScriptRoot 'evaluation-plan.json'
         $plan=Get-Content -LiteralPath $planPath -Raw | ConvertFrom-Json
-        foreach($window in $plan.windows){
-            & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion -CommonRoot $probe.common_path -DataRoot $probe.data_path -Demo $demo -Symbol $probe.symbol -Window $window.id
+        foreach($model in @('generated','real')){
+            foreach($window in $plan.windows){
+                & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion -CommonRoot $probe.common_path -DataRoot $probe.data_path -Demo $demo -Symbol $probe.symbol -Window $window.id -TickModel $model
+            }
         }
         & $discoveryPython -B (Join-Path $PSScriptRoot 'evaluation_report.py') --plan $planPath --reports $reports --commit $env:GITHUB_SHA
         if($LASTEXITCODE -ne 0){throw 'Evaluation evidence validation failed'}
+        & $discoveryPython -B (Join-Path $PSScriptRoot 'cost_audit.py') --reports $reports --commit $env:GITHUB_SHA
+        $auditExit=$LASTEXITCODE
+        if($auditExit -ne 0){
+            $auditSummary=Join-Path $reports 'cost-audit/audit.md'
+            if($env:GITHUB_STEP_SUMMARY -and (Test-Path -LiteralPath $auditSummary)){
+                Get-Content -LiteralPath $auditSummary | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+            }
+            throw 'Cost or real-tick data evidence validation failed; see retained reports'
+        }
         if($env:GITHUB_STEP_SUMMARY){
             Get-Content -LiteralPath (Join-Path $reports 'evaluation/evaluation.md') | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+            Get-Content -LiteralPath (Join-Path $reports 'cost-audit/audit.md') | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
         }
     }
 } finally {
