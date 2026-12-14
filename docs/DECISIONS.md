@@ -20,5 +20,6 @@
 | ADR-016 | Agreed | Adopt Phase 02 research acceptance targets: positive net after costs, PF >= 1.3, Sharpe >= 1, maximum equity drawdown <= 5%, at least 200 out-of-sample trades, 6–12 months of verified real-tick history and at least eight weeks of forward demo, plus cost stress and regime robustness. These are research gates, not guarantees or approved production limits. |
 | ADR-017 | Agreed | Runtime AI is deferred until the non-AI baseline is validated. Start with advisory shadow evaluation; grant influence only after measured incremental benefit. |
 | ADR-018 | Agreed | Merge only after required technical CI succeeds. Preserve negative results and failed/blocked research evidence; never alter acceptance thresholds to make a run look successful. |
+| ADR-019 | Agreed | CI-02: classify exact tested file changes and run only applicable documentation, native verification and full research stages. Unknown changes and manual runs require the full suite. Preserve the always-run integration check and reject unexpected skips. No reduction in trading evidence requirements. |
 
 Update this log when a decision changes. Proposed items are not approvals. Record rationale and consequences for material architectural changes.
