@@ -83,7 +83,7 @@ $results=@()
 foreach($case in $cases) {
     $name=$case.name
     $id=[guid]::NewGuid().ToString('N')
-    $stem="marketiris-$Canonical-$Window-$TickModel-$name"
+    $stem=if($ComparisonSpec){"marketiris-$Canonical-$Window-$TickModel-$name"}else{"marketiris-$Window-$TickModel-$name"}
     $auditPrefix=Join-Path $commonFiles "marketiris-audit-$id"
     $auditFiles=@(
         @{path="$auditPrefix-deals.csv";name='audit-deals.csv'},
