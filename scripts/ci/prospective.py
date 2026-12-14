@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import time
 from contextlib import contextmanager
+from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from statistics import fmean
@@ -19,7 +20,7 @@ SERVER=audit.SERVER
 SYMBOL="XAUUSD_o"
 POLICY=dict(days=56,recovery_days=7,poll_seconds=5,slot_seconds=900,
             live_window_seconds=60,archive_after_hour=4,fast=9,slow=21,
-            atr=14,required_bars=107,schema=1)
+            atr=14,required_bars=107,day_retry_seconds=900,schema=1)
 ROOT=Path(__file__).resolve().parents[2]
 DEPENDENCIES=("prospective.py","data_audit.py","market_structure.py",
               "requirements-symbol-discovery.txt")
@@ -207,7 +208,9 @@ def capture_slot(mt5,args,root,lock,slot):
         or not math.isfinite(tick.bid) or not math.isfinite(tick.ask)
         or not 0<tick.bid<=tick.ask):
         return
+    inputs=[asdict(b) for b in bars]
     data=dict(schema=1,slot=slot,captured_utc=clock.isoformat(),
+              closed_bar_inputs=inputs,closed_bar_sha256=hashlib.sha256(json_bytes(inputs)).hexdigest(),
               capture_delay_ms=int(clock.timestamp()*1000)-slot*1000,
               quote_msc=int(tick.time_msc),bid=float(tick.bid),ask=float(tick.ask),
               input_sha256=hashlib.sha256(rates.tobytes()).hexdigest(),
@@ -217,7 +220,7 @@ def capture_slot(mt5,args,root,lock,slot):
 
 def day_status(row):
     if not row["bars"] and not row["ticks"]:
-        return "EMPTY_UNVERIFIED"
+        return "EMPTY_UNVERIFIED" if structure.native_day_ok(row) else "QUALITY_INADEQUATE"
     return "NATIVE_PARITY_PASS" if structure.native_day_ok(row) else "QUALITY_INADEQUATE"
 
 
@@ -289,8 +292,13 @@ def inventory(root,lock,clock):
                 captured=datetime.fromisoformat(row["captured_utc"])
                 if (row["slot"]!=t or row["source_commit"]!=lock["source"]["commit"]
                     or slot_at(captured,start,end)!=t or not left.timestamp()<=t<right.timestamp()
-                    or t%900 or not t*1000<=row["quote_msc"]<=int(captured.timestamp()*1000)):
+                    or t%900 or not t*1000<=row["quote_msc"]<=int(captured.timestamp()*1000)
+                    or row["closed_bar_sha256"]!=hashlib.sha256(json_bytes(row["closed_bar_inputs"])).hexdigest()):
+
                     raise ValueError("snapshot identity")
+                observation=shadow([structure.Bar(**b) for b in row["closed_bar_inputs"]],t)
+                if any(row[k]!=v for k,v in observation.items()):
+                    raise ValueError("snapshot signal reproduction")
                 if t+60<=clock.timestamp():
                     count+=1
             except (OSError,ValueError,TypeError,KeyError):
@@ -353,6 +361,7 @@ def main():
             if identity!=lock["identity"]:
                 raise RuntimeError("FROZEN_SESSION_CHANGED")
             start,end=(date.fromisoformat(lock[k]) for k in ("start","end_exclusive"))
+            retry_after={}
             # A separate day worker is unnecessary: reserve the first minute
             # of each slot for live polling; daily reads may still delay a slot.
             while True:
@@ -368,8 +377,12 @@ def main():
                     # If the broker read is slow, missing live slots remain missing.
                     if 900-(int(clock.timestamp())%900)>=300:
                         for day in due_days(clock,start,end):
-                            if not (root/"days"/day.isoformat()).exists():
+                            if (not (root/"days"/day.isoformat()).exists()
+                                and clock.timestamp()>=retry_after.get(day,0)):
+                                retry_after[day]=clock.timestamp()+POLICY["day_retry_seconds"]
                                 capture_day(mt5,args,root,lock,day)
+                                if not (root/"days"/day.isoformat()).exists():
+                                    print(f"DAILY_ARCHIVE_RETRY day={day}",flush=True)
                                 break
                 if args.command=="once":
                     return 0

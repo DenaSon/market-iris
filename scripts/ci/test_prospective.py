@@ -1,4 +1,8 @@
 import os
+import hashlib
+import importlib.util
+from dataclasses import asdict
+from types import SimpleNamespace
 import tempfile
 import unittest
 from datetime import date,datetime,timedelta,timezone
@@ -62,13 +66,67 @@ class ProspectiveTests(unittest.TestCase):
             root=Path(tmp)
             lock=dict(start="2026-12-15",end_exclusive="2027-02-09",source={"commit":"fixture"})
             slot=int(self.dt(15).timestamp())
+            bars=[s.Bar(slot-(107-i)*900,100+i,101+i,99+i,100+i) for i in range(107)]
+            inputs=[asdict(b) for b in bars]
             p.exclusive_json(p.snapshot_path(root,slot),dict(slot=slot,source_commit="fixture",
-                     captured_utc=self.dt(15,0,0,5).isoformat(),quote_msc=slot*1000))
+                     captured_utc=self.dt(15,0,0,5).isoformat(),quote_msc=slot*1000,
+                     closed_bar_inputs=inputs,closed_bar_sha256=hashlib.sha256(p.json_bytes(inputs)).hexdigest(),
+                     **p.shadow(bars,slot)))
             report=p.inventory(root,lock,self.dt(15,0,31))
             self.assertEqual(report["elapsed_calendar_slots"],3)
             self.assertEqual(report["snapshots"],1)
             self.assertEqual(report["missing_calendar_slots"],2)
             self.assertEqual(report["integrity_errors"],0)
+
+
+    def test_investor_session_and_exact_terminal_path(self):
+        terminal=Path(tempfile.gettempdir())/"private-terminal"/"terminal64.exe"
+        login=123
+        account=SimpleNamespace(login=login,server=p.SERVER,trade_mode=0,trade_allowed=False)
+        info=SimpleNamespace(connected=True,trade_allowed=False,path=str(terminal.parent),
+                             data_path=str(terminal.parent),maxbars=1000000)
+        symbol=SimpleNamespace(custom=False,chart_mode=0,trade_contract_size=100,
+                               trade_calc_mode=2,currency_profit="USD",point=.01)
+        mt5=SimpleNamespace(account_info=lambda:account,terminal_info=lambda:info,
+                            symbol_info=lambda _:symbol,version=lambda:(500,1,"fixture"),
+                            __version__="fixture")
+        self.assertEqual(p.account_identity(mt5,terminal,login)["symbol"],p.SYMBOL)
+        account.trade_allowed=True
+        with self.assertRaises(RuntimeError):
+            p.account_identity(mt5,terminal,login)
+        account.trade_allowed=False
+        info.trade_allowed=True
+        with self.assertRaises(RuntimeError):
+            p.account_identity(mt5,terminal,login)
+        info.trade_allowed=False
+        with self.assertRaises(RuntimeError):
+            p.account_identity(mt5,terminal,login+1)
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"),"native adapter dependency")
+    def test_native_archive_integrity_and_no_overwrite(self):
+        import numpy as np
+        day=date(2026,12,15)
+        stamp=int(self.dt(15).timestamp())
+        bars=np.array([(stamp,100.,101.,100.,101.)],
+                      dtype=[("time","i8"),("open","f8"),("high","f8"),("low","f8"),("close","f8")])
+        ticks=np.array([(stamp*1000,100.,100.2),(stamp*1000+1000,101.,101.2)],
+                       dtype=[("time_msc","i8"),("bid","f8"),("ask","f8")])
+        row=p.audit.describe_day(day,bars,ticks,point=.01)
+        self.assertEqual(p.day_status(row),"NATIVE_PARITY_PASS")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            lock=dict(start="2026-12-15",end_exclusive="2027-02-09",source={"commit":"fixture"})
+            p.publish_day(root,day,bars,ticks,row,self.dt(16,4),lock)
+            raw=root/"days"/day.isoformat()/"native.npz"
+            original=p.sha(raw)
+            p.publish_day(root,day,bars,ticks[:1],row,self.dt(16,5),lock)
+            self.assertEqual(original,p.sha(raw))
+            with np.load(raw,allow_pickle=False) as data:
+                np.testing.assert_array_equal(data["ticks"],ticks)
+            report=p.inventory(root,lock,self.dt(16,5))
+            self.assertEqual(report["days"][day.isoformat()]["archive"],"NATIVE_PARITY_PASS")
+            raw.write_bytes(b"corruption")
+            self.assertEqual(p.inventory(root,lock,self.dt(16,5))["integrity_errors"],1)
 
 
 if __name__=="__main__":
