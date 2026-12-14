@@ -79,5 +79,18 @@ public:
       if(!m_pending) return false;
       return Store(m_last,false);
    }
+
+   // Only the observed definitive rejection is recoverable. A positive
+   // OrderSend return alone is not proof of execution or non-execution.
+   // Preserve the consumed bar and clear pending only via verified storage.
+   bool ResolveMarketClosed(const MqlTradeResult &result,const bool same_account,
+                            const bool account_flat,const bool connected)
+   {
+      if(result.retcode!=TRADE_RETCODE_MARKET_CLOSED || result.deal!=0 ||
+         result.order!=0 || result.volume!=0.0 || result.retcode_external!=0 ||
+         !same_account || !account_flat || !connected)
+         return false;
+      return Confirm();
+   }
 };
 #endif

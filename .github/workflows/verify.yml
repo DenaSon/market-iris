@@ -1,6 +1,6 @@
 name: MarketIris CI
 
-# Always create the integration check; route individual jobs, not workflow triggers.
+# Always create integration; classify the exact tested tree.
 on:
   pull_request:
     branches: [master]
@@ -20,9 +20,17 @@ jobs:
     name: classify
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       mode: ${{ steps.route.outputs.mode }}
       docs: ${{ steps.route.outputs.docs }}
+      gold: ${{ steps.route.outputs.gold }}
+      adx: ${{ steps.route.outputs.adx }}
+      comparison: ${{ steps.route.outputs.comparison }}
+      regime: ${{ steps.route.outputs.regime }}
+      reuse_run: ${{ steps.route.outputs.reuse_run }}
     steps:
       - name: Checkout tested revision with complete history
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -37,6 +45,7 @@ jobs:
           CI_EVENT: ${{ github.event_name }}
           CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
           CI_HEAD: ${{ github.sha }}
+          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
         run: python3 -B scripts/ci/ci_policy.py classify
 
   docs:
@@ -45,9 +54,23 @@ jobs:
     if: needs.classify.outputs.docs == 'true'
     uses: ./.github/workflows/docs.yml
 
+  offline:
+    name: offline
+    needs: classify
+    if: contains(fromJSON('["offline","verify","full"]'), needs.classify.outputs.mode)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Run all Python evidence fixtures without broker access
+        run: python3 -B -m unittest discover -s scripts/ci -p 'test_*.py' -v
+
   verify:
     name: verify
-    needs: classify
+    needs: [classify, offline]
     if: needs.classify.outputs.mode == 'verify' || needs.classify.outputs.mode == 'full'
     runs-on: windows-2022
     timeout-minutes: 20
@@ -69,13 +92,13 @@ jobs:
             }
             Write-Host "SYNTAX PASS $($_.Name)"
           }
+      - name: Test bounded history cancellation retry policy
+        shell: pwsh
+        run: ./scripts/ci/test-comparison-history-retry.ps1
       - name: Test native journal evidence parser
         shell: pwsh
         run: ./scripts/ci/test-broker-journal.ps1
-      - name: Test symbol resolution, evaluation, cost and walk-forward evidence (offline)
-        shell: pwsh
-        run: py -3.12 -B -m unittest discover -s scripts/ci -p 'test_*.py' -v
-      - name: Compile and run 68 native assertions (offline)
+      - name: Compile and run native assertions (offline)
         shell: pwsh
         run: ./scripts/ci/verify-mql5.ps1
       - name: Upload native verification logs
@@ -89,15 +112,47 @@ jobs:
 
   research:
     name: research
-    needs: [classify, verify]
+    needs: [classify, offline, verify]
     if: needs.classify.outputs.mode == 'full' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     uses: ./.github/workflows/research.yml
     secrets:
       MT5_PASSWORD: ${{ secrets.MT5_PASSWORD }}
 
+  gold:
+    name: gold
+    needs: [classify, offline, verify]
+    if: always() && needs.classify.result == 'success' && needs.offline.result == 'success' && (needs.verify.result == 'success' || (needs.classify.outputs.mode == 'offline' && needs.verify.result == 'skipped')) && needs.classify.outputs.gold == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    uses: ./.github/workflows/gold-research.yml
+    secrets:
+      MT5_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+
+  adx:
+    name: adx
+    needs: [classify, offline, verify]
+    if: always() && needs.classify.result == 'success' && needs.offline.result == 'success' && (needs.verify.result == 'success' || (needs.classify.outputs.mode == 'offline' && needs.verify.result == 'skipped')) && needs.classify.outputs.adx == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    uses: ./.github/workflows/adx-research.yml
+    secrets:
+      MT5_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+
+  comparison:
+    name: comparison
+    needs: [classify, offline, verify]
+    if: always() && needs.classify.result == 'success' && needs.offline.result == 'success' && (needs.verify.result == 'success' || (needs.classify.outputs.mode == 'offline' && needs.verify.result == 'skipped')) && needs.classify.outputs.comparison == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    uses: ./.github/workflows/symbol-comparison.yml
+    secrets:
+      MT5_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+
+  regime:
+    name: regime
+    needs: [classify, offline, verify]
+    if: always() && needs.classify.result == 'success' && needs.offline.result == 'success' && (needs.verify.result == 'success' || (needs.classify.outputs.mode == 'offline' && needs.verify.result == 'skipped')) && needs.classify.outputs.regime == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    uses: ./.github/workflows/regime-research.yml
+    secrets:
+      MT5_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+
   integration:
     name: integration
-    needs: [classify, docs, verify, research]
+    needs: [classify, docs, offline, verify, research, gold, adx, comparison, regime]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -110,8 +165,29 @@ jobs:
         env:
           CI_MODE: ${{ needs.classify.outputs.mode }}
           CI_DOCS: ${{ needs.classify.outputs.docs }}
+          CI_GOLD: ${{ needs.classify.outputs.gold }}
+          CI_ADX: ${{ needs.classify.outputs.adx }}
+          CI_COMPARISON: ${{ needs.classify.outputs.comparison }}
+          CI_REGIME: ${{ needs.classify.outputs.regime }}
+          CI_REUSE_RUN: ${{ needs.classify.outputs.reuse_run }}
           CLASSIFY_RESULT: ${{ needs.classify.result }}
           DOCS_RESULT: ${{ needs.docs.result }}
+          OFFLINE_RESULT: ${{ needs.offline.result }}
           VERIFY_RESULT: ${{ needs.verify.result }}
           RESEARCH_RESULT: ${{ needs.research.result }}
+          GOLD_RESULT: ${{ needs.gold.result }}
+          ADX_RESULT: ${{ needs.adx.result }}
+          COMPARISON_RESULT: ${{ needs.comparison.result }}
+          REGIME_RESULT: ${{ needs.regime.result }}
+          CI_PROOF_TRUSTED: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+          CI_PR_BASE: ${{ github.event.pull_request.base.sha || '' }}
+          CI_PR_HEAD: ${{ github.event.pull_request.head.sha || '' }}
         run: python3 -B scripts/ci/ci_policy.py gate
+      - name: Retain successful exact-tree PR evidence
+        if: success() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ci-proof-${{ github.run_attempt }}
+          path: ci-proof/proof.json
+          if-no-files-found: error
+          retention-days: 7

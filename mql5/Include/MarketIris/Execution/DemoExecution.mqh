@@ -170,6 +170,13 @@ public:
                 StringFormat("id=%s retcode=%u deal=%I64u volume=%.8f sl=%.10g tp=%.10g",
                              signal.id,result.retcode,result.deal,request.volume,request.sl,request.tp));
       }
+      else if(m_ledger.ResolveMarketClosed(result,
+                  AccountInfoInteger(ACCOUNT_LOGIN)==login,MI_AccountFlat(),
+                  tester || (bool)TerminalInfoInteger(TERMINAL_CONNECTED)))
+      {
+         // Definitive non-execution; never resend this signal.
+         Reject(config,signal,"ORDER_SEND_REJECTED_10018");
+      }
       else
       {
          MI_ContextOutcome("UNRESOLVED",StringFormat("TRADE_INTENT_UNRESOLVED_%u",result.retcode),audit_deal);
