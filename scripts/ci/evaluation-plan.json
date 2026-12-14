@@ -18,6 +18,12 @@
       "role": "historical-holdout",
       "from": "2025.03.03",
       "to": "2025.03.29"
+    },
+    {
+      "id": "recent-coverage",
+      "role": "data-coverage-diagnostic",
+      "from": "2026.12.07",
+      "to": "2026.12.12"
     }
   ],
   "scenarios": [
