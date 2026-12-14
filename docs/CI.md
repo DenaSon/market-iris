@@ -1,5 +1,26 @@
 # Automated verification
 
+## CI-03 — dependency-aware research and exact-tree reuse
+
+This supersedes CI-02 routing below (retained for historical context). The single required `integration` gate checks each applicable job, including the three existing specialized research suites. No native financial acceptance threshold, broker permissions, risk limit or strategy changes.
+
+| Change | Offline | Native verify | Standard 43 | Specialized |
+| --- | --- | --- | --- | --- |
+| Markdown only | no | no | no | none |
+| Explicit Python tests, read-only loss/context reporting | yes | no | no | none |
+| Native/PowerShell tests or logging | yes | yes | no | none |
+| ADX experiment plan | yes | no | no | ADX |
+| Gold experiment plan | yes | no | no | gold and ADX (shared import) |
+| Standard evaluation plan | yes | yes | yes | none |
+| Shared walk-forward plan | yes | yes | yes | gold and ADX |
+| Trading/risk/execution, shared runner, cost audit, unknown paths or manual main workflow | yes | yes | yes | all three |
+
+Explicit file allowlists, not broad test-name wildcards; unions preserve all required work. The native verification job retains PowerShell syntax, both PowerShell fixture suites, compilation and native assertions. Python fixtures run on Ubuntu. Read-only report changes do not rerun native history merely to regenerate outputs; validated evidence is replayed at the next applicable research gate. All three archived experiment workflows are reusable from the main gate and retain manual dispatch; no independent automatic pull-request triggers. The active regime experiment in PR #15 is still a separate required-before-merge workflow until that PR is integrated; shared runner changes remain full. Standard backtest and walk-forward use independent runners after broker success, in parallel, with both required. Concurrency capacity and broker availability can affect the actual time.
+
+For normal two-parent master merge commits, reuse only a successful same-repository PR run of this workflow with matching parent/base, exact Git tree, route, expected stage results and run attempt, from its retained proof artifact. The push gate explicitly reports reuse, not fresh execution. No reuse for workflow/policy changes, forks, direct/squash/rebase pushes, manual runs, expired/missing artifacts or mismatches. Missing API access falls back to ordinary testing. Artifacts contain no credentials; the classifier has read-only Actions permission; the existing investor-secret isolation is retained. The first CI-03 merge deliberately runs the normal route because the policy changed. Reuse will require a subsequent normal merge to verify empirically.
+
+The `integration` check remains the branch protection target. No GitHub ruleset change. Manual main workflow runs all standard and archived specialized suites; phase 02 financial validation is still separate. Current timings are not yet measured for the new routing.
+
 ## CI-02 — selective verification
 
 The always-triggered `verify.yml` workflow classifies the exact tested Git diff and coordinates two reusable workflows: `docs.yml` (offline documentation checks) and `research.yml` (full broker/Strategy Tester research). There are no workflow-level path filters, so the existing `integration` check remains present on every pull request and master push. The manual Run workflow action requests the complete suite.
