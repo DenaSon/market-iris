@@ -30,6 +30,7 @@ jobs:
       adx: ${{ steps.route.outputs.adx }}
       comparison: ${{ steps.route.outputs.comparison }}
       regime: ${{ steps.route.outputs.regime }}
+      breakout: ${{ steps.route.outputs.breakout }}
       reuse_run: ${{ steps.route.outputs.reuse_run }}
     steps:
       - name: Checkout tested revision with complete history
@@ -150,9 +151,17 @@ jobs:
     secrets:
       MT5_PASSWORD: ${{ secrets.MT5_PASSWORD }}
 
+  breakout:
+    name: breakout
+    needs: [classify, offline, verify]
+    if: always() && needs.classify.result == 'success' && needs.offline.result == 'success' && (needs.verify.result == 'success' || (needs.classify.outputs.mode == 'offline' && needs.verify.result == 'skipped')) && needs.classify.outputs.breakout == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    uses: ./.github/workflows/breakout-research.yml
+    secrets:
+      MT5_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+
   integration:
     name: integration
-    needs: [classify, docs, offline, verify, research, gold, adx, comparison, regime]
+    needs: [classify, docs, offline, verify, research, gold, adx, comparison, regime, breakout]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -169,6 +178,7 @@ jobs:
           CI_ADX: ${{ needs.classify.outputs.adx }}
           CI_COMPARISON: ${{ needs.classify.outputs.comparison }}
           CI_REGIME: ${{ needs.classify.outputs.regime }}
+          CI_BREAKOUT: ${{ needs.classify.outputs.breakout }}
           CI_REUSE_RUN: ${{ needs.classify.outputs.reuse_run }}
           CLASSIFY_RESULT: ${{ needs.classify.result }}
           DOCS_RESULT: ${{ needs.docs.result }}
@@ -179,6 +189,7 @@ jobs:
           ADX_RESULT: ${{ needs.adx.result }}
           COMPARISON_RESULT: ${{ needs.comparison.result }}
           REGIME_RESULT: ${{ needs.regime.result }}
+          BREAKOUT_RESULT: ${{ needs.breakout.result }}
           CI_PROOF_TRUSTED: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
           CI_PR_BASE: ${{ github.event.pull_request.base.sha || '' }}
           CI_PR_HEAD: ${{ github.event.pull_request.head.sha || '' }}

@@ -19,7 +19,7 @@ double MI_ExportTesterReport(const string run_id,const bool execution,
                              const double max_lots,const double stop_atr,
                              const double reward,const int spread,const int deviation,
                              const int age,const long tick_count,
-                             const datetime first_tick,const datetime last_tick,const bool research_adx=false)
+                             const datetime first_tick,const datetime last_tick,const bool research_adx=false,const bool research_breakout=false)
 {
    const double profit=TesterStatistics(STAT_PROFIT);
    if(!MQLInfoInteger(MQL_TESTER) || MQLInfoInteger(MQL_OPTIMIZATION) ||
@@ -36,7 +36,7 @@ double MI_ExportTesterReport(const string run_id,const bool execution,
              "stop_atr","reward","spread_points","deviation_points","max_age_seconds",
              "ticks","first_tick","last_tick","deposit","net_profit","gross_profit","gross_loss",
              "trades","winning_trades","losing_trades","deals","equity_dd_money","equity_dd_pct",
-             "expectancy","research_adx");
+             "expectancy","research_adx","research_breakout");
    const uint written=FileWrite(handle,1,run_id,_Symbol,EnumToString(_Period),
              AccountInfoString(ACCOUNT_SERVER),AccountInfoString(ACCOUNT_CURRENCY),
              AccountInfoInteger(ACCOUNT_LEVERAGE),(execution?1:0),fast,slow,atr_period,
@@ -46,7 +46,7 @@ double MI_ExportTesterReport(const string run_id,const bool execution,
              (long)TesterStatistics(STAT_TRADES),(long)TesterStatistics(STAT_PROFIT_TRADES),
              (long)TesterStatistics(STAT_LOSS_TRADES),(long)TesterStatistics(STAT_DEALS),
              TesterStatistics(STAT_EQUITY_DD),TesterStatistics(STAT_EQUITY_DDREL_PERCENT),
-             TesterStatistics(STAT_EXPECTED_PAYOFF),(research_adx?1:0));
+             TesterStatistics(STAT_EXPECTED_PAYOFF),(research_adx?1:0),(research_breakout?1:0));
    FileFlush(handle);
    FileClose(handle);
    if(written==0) Print("[MarketIris] TESTER_EXPORT_FAILED ",GetLastError());

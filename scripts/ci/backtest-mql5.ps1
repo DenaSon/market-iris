@@ -26,6 +26,7 @@ $commonFiles=Join-Path $CommonRoot 'Files'
 New-Item -ItemType Directory -Force -Path $profiles,$commonFiles | Out-Null
 $adxResearch=$false
 $regimeResearch=$false
+$breakoutResearch=$false
 $spreadPoints=30
 $deviationPoints=10
 if($ComparisonSpec){
@@ -34,7 +35,8 @@ if($ComparisonSpec){
         $Window -ceq 'gold-coverage'))
     $adxResearch=($Canonical -eq 'XAUUSD' -and (($TickModel -eq 'generated' -and $Window -cmatch '^adx-eval-0[123]$') -or $Window -ceq 'adx-coverage'))
     $regimeResearch=($Canonical -eq 'XAUUSD' -and $Window -cmatch '^regime-eval-0[123]$')
-    if($ResearchSpec -or ($Window -cnotmatch '^compare-(historical|recent)$' -and -not $goldResearch -and -not $adxResearch -and -not $regimeResearch)){throw 'Invalid comparison mode'}
+    $breakoutResearch=($Canonical -eq 'XAUUSD' -and (($TickModel -eq 'generated' -and $Window -cmatch '^breakout-eval-0[123]$') -or $Window -ceq 'breakout-coverage'))
+    if($ResearchSpec -or ($Window -cnotmatch '^compare-(historical|recent)$' -and -not $goldResearch -and -not $adxResearch -and -not $regimeResearch -and -not $breakoutResearch)){throw 'Invalid comparison mode'}
     $plan=Get-Content -LiteralPath $ComparisonSpec -Raw | ConvertFrom-Json
     if($plan.canonical -cne $Canonical -or $plan.symbol -cne $Symbol -or @($plan.windows).Count -ne 1 -or $plan.tick_model -cne $TickModel){throw 'Comparison spec does not match actual symbol or model'}
     $spreadPoints=[int]$plan.spread_points
@@ -78,6 +80,13 @@ if($adxResearch){
            $cases[$i].execution -ne [int]($i -gt 0)){throw 'Invalid fixed ADX experiment case'}
     }
 }
+if($breakoutResearch){
+    $expectedNames=@('signal-only','baseline','breakout20')
+    for($i=0;$i -lt 3;$i++){
+        if($cases[$i].name -cne $expectedNames[$i] -or $cases[$i].fast -ne 9 -or $cases[$i].slow -ne 21 -or
+           $cases[$i].execution -ne [int]($i -gt 0)){throw 'Invalid fixed breakout experiment case'}
+    }
+}
 if($regimeResearch){
     $expectedNames=@('signal-only','baseline')
     for($i=0;$i -lt 2;$i++){
@@ -116,9 +125,11 @@ foreach($case in $cases) {
             @{path="$auditPrefix-quotes.csv";name='audit-quotes.csv'}
         )
         $researchContext=($Canonical -eq 'XAUUSD' -and [bool]$ComparisonSpec -and $Window -cmatch '^(wf-(train-0[12]|forward-0[12]|final)|gold-coverage)$')
-        $researchContext=($researchContext -or $adxResearch -or $regimeResearch)
+        $researchContext=($researchContext -or $adxResearch -or $regimeResearch -or $breakoutResearch)
         $adxEnabled=($adxResearch -and $name -ceq 'adx25')
         $adxInput=if($adxEnabled){'true'}else{'false'}
+        $breakoutEnabled=($breakoutResearch -and $name -ceq 'breakout20')
+        $breakoutInput=if($breakoutEnabled){'true'}else{'false'}
         if($researchContext){
             $contextPrefix=Join-Path $commonFiles "marketiris-context-$id"
             $auditFiles+=@(
@@ -152,6 +163,7 @@ InpMagic=20260101
 InpBacktestRunId=$id
 InpResearchContext=$contextEnabled
 InpResearchAdxFilter=$adxInput
+InpResearchBreakoutFilter=$breakoutInput
 "@ | Set-Content -LiteralPath $preset -Encoding ascii
         Copy-Item $preset $caseDir
         $reportName="$stem.htm"
@@ -284,7 +296,7 @@ ShutdownTerminal=1
            (Read-Number $row 'leverage') -ne 100 -or
            $row.server -ne $Demo.Server) {throw "Unexpected tester environment: $name"}
         $expected=@{execution=$case.execution;fast_ema=$case.fast;slow_ema=$case.slow;atr_period=14;
-            risk_pct=0.5;daily_pct=2;max_lots=0.1;stop_atr=2;reward=2;research_adx=[int]$adxEnabled;spread_points=$spreadPoints;
+            risk_pct=0.5;daily_pct=2;max_lots=0.1;stop_atr=2;reward=2;research_adx=[int]$adxEnabled;research_breakout=[int]$breakoutEnabled;spread_points=$spreadPoints;
             deviation_points=$deviationPoints;max_age_seconds=60;deposit=10000}
         foreach($key in $expected.Keys){
             if([Math]::Abs((Read-Number $row $key)-$expected[$key]) -gt 1e-8){
@@ -326,7 +338,7 @@ ShutdownTerminal=1
             first_tick_server_time=[DateTimeOffset]::FromUnixTimeSeconds([long]$first).ToString('yyyy-MM-dd HH:mm:ss');
             last_tick_server_time=[DateTimeOffset]::FromUnixTimeSeconds([long]$last).ToString('yyyy-MM-dd HH:mm:ss');
             model=$modelName;execution_mode='no_delay';deposit=10000;leverage=100;
-            execution_enabled=($case.execution -eq 1);fast_ema=$case.fast;slow_ema=$case.slow;research_adx=$adxEnabled;
+            execution_enabled=($case.execution -eq 1);fast_ema=$case.fast;slow_ema=$case.slow;research_adx=$adxEnabled;research_breakout=$breakoutEnabled;
             risk_pct=0.5;daily_loss_pct=2;max_lots=0.1;stop_atr=2;reward_ratio=2;
             spread_points=$spreadPoints;deviation_points=$deviationPoints;
             ticks=[long]$ticks;trades=[long]$trades;deals=[long]$deals;winning_trades=[long]$wins;

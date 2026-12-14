@@ -1,4 +1,4 @@
-param([ValidateSet('connection','backtest','walkforward','comparison','goldresearch','adxresearch','regimeresearch')][string]$Mode='connection')
+param([ValidateSet('connection','backtest','walkforward','comparison','goldresearch','adxresearch','regimeresearch','breakoutresearch')][string]$Mode='connection')
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -93,6 +93,24 @@ try {
         if($LASTEXITCODE -ne 0){throw 'ADX experiment evidence validation failed'}
         if($env:GITHUB_STEP_SUMMARY){
             Get-Content -LiteralPath (Join-Path $reports 'adx-research.md') | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+        }
+        return
+    }
+    if($Mode -eq 'breakoutresearch'){
+        $research=Join-Path $PSScriptRoot 'breakout_research.py'
+        $symbolReports=Join-Path $reports 'symbols/XAUUSD'
+        New-Item -ItemType Directory -Force -Path $symbolReports | Out-Null
+        $probe=& (Join-Path $PSScriptRoot 'broker-session.ps1') -Portable $portable -Reports $symbolReports -Demo $demo -DiscoveryPython $discoveryPython -Canonical XAUUSD
+        & $discoveryPython -B $research prepare --reports $reports --commit $env:GITHUB_SHA
+        if($LASTEXITCODE -ne 0){throw 'Breakout preregistration failed'}
+        foreach($file in (Get-ChildItem -LiteralPath (Join-Path $reports 'specs') -Filter '*.json' -File | Sort-Object Name)){
+            $spec=Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+            & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion -CommonRoot $probe.common_path -DataRoot $probe.data_path -Demo $demo -Symbol $probe.symbol -Canonical XAUUSD -Window $spec.windows[0].id -TickModel $spec.tick_model -ComparisonSpec $file.FullName
+        }
+        & $discoveryPython -B $research report --reports $reports --commit $env:GITHUB_SHA
+        if($LASTEXITCODE -ne 0){throw 'Breakout experiment evidence validation failed'}
+        if($env:GITHUB_STEP_SUMMARY){
+            Get-Content -LiteralPath (Join-Path $reports 'breakout-research.md') | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
         }
         return
     }
