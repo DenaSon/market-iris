@@ -4,7 +4,7 @@
 
 MarketIris is a planned modular, scalable, AI-assisted trading platform, starting with MetaTrader 5 and forex. It will evolve incrementally based on reproducible tests, demo trading and measured user feedback.
 
-> **Status (2026-12-14):** MQL5 core and MVP-02A/02B historical evaluation and cost audits are merged. Run 23 passed 127 software checks and 24 native tester runs, with three verified recent real-tick comparisons; older real-tick gaps remain. MVP-02C walk-forward research is under review in [PR #7](https://github.com/DenaSon/market-iris/pull/7). Dedicated forward-demo execution and sustained positive net performance are not yet established. Signal-only remains the default; demo/tester only during development.
+> **Status (2026-12-14):** MQL5 core and MVP-02A–C are merged. Run 26 passed 144 software checks and 43 native tester runs, including locked walk-forward evaluation; no persistently profitable EMA candidate was established. Recent real-tick comparisons are verified, but older history gaps remain. Dedicated forward-demo execution and sustained positive net performance are not yet established. Signal-only remains the default; demo/tester only during development.
 
 ## Current development priority
 
@@ -41,7 +41,7 @@ The initial release implements only the MQL5 Expert Advisor. Future services are
 - Telegram / Nutgram, Livewire / Mary UI / Tailwind CSS: future interfaces.
 - PostgreSQL, Redis, Docker: future backend infrastructure.
 - Windows VPS: proposed MetaTrader runtime when remote hosting is needed.
-- GitHub Actions: CI, with MQL5 compilation and tester automation subject to runner validation.
+- GitHub Actions: selective documentation/native verification/research stages with a required integration gate.
 
 Python is used only for isolated CI research/evidence tooling; it is not a production runtime dependency. Django, BaaS, ONNX, dedicated model training, GPU hosting and microservices remain out of scope unless measured requirements justify them. MCP is optional, not a launch dependency.
 
@@ -57,6 +57,7 @@ Python is used only for isolated CI research/evidence tooling; it is not a produ
 - [MVP-02 research and acceptance plan](docs/MVP-02.md)
 - [MVP-02A historical evaluation](docs/MVP-02A.md)
 - [MVP-02B costs and tick evidence](docs/MVP-02B.md)
+- [MVP-02C walk-forward research](docs/MVP-02C.md)
 - [Testing and evaluation](docs/TESTING.md)
 - [Automated verification](docs/CI.md)
 - [Decision log](docs/DECISIONS.md)

@@ -13,14 +13,18 @@ Each phase is a small, testable increment. The sequence follows evidence rather 
 | MVP-07 | Web dashboard and versioned configuration. | Auditable and reversible reporting and configuration changes. |
 | MVP-08 | Measured scale improvements, multiple symbols/accounts and optional MCP. | Load, isolation and failure-recovery tests satisfy agreed targets. |
 
+## CI foundation
+
+CI-02 selectively routes documentation, native verification and full research jobs without weakening the required integration gate. It is an engineering prerequisite before expanding symbol research. See [CI](CI.md).
+
 ## Phase 02 sequence
 
 | Increment | Responsibility | Status at 2026-12-14 |
 | --- | --- | --- |
 | MVP-02A | Frozen multi-window evaluation. | Merged; historical research baseline, not proven profitable. |
 | MVP-02B | Deal-cost reconciliation, spread and entry-slippage audit, tick-model comparison. | Merged; recent real-tick evidence verified, older history gaps remain. |
-| MVP-02C | Training-only parameter selection, walk-forward folds and locked final evaluation. | PR #7 under review; full CI not yet confirmed at the documentation snapshot. |
-| MVP-02D | Dedicated forward-demo operational smoke: permissions, fills/rejections, attached stops, ledger restart, disconnect and uncertain submissions. | Planned; next after MVP-02C. |
+| MVP-02C | Training-only parameter selection, walk-forward folds and locked final evaluation. | Merged (PR #7, run 26); 144 software checks and 43 native runs passed. No stable positive EMA candidate established. |
+| MVP-02D | Dedicated forward-demo operational smoke: permissions, fills/rejections, attached stops, ledger restart, disconnect and uncertain submissions. | Planned; after CI-02 and the initial symbol-comparison research. |
 | MVP-02E | Analyze losses and improve strategy incrementally with controlled comparisons. | Planned. |
 | MVP-02F | Freeze a candidate and validate sustained after-cost profitability and robustness using independent real-tick and forward-demo evidence. | Planned; mandatory business/research gate before MVP-03. |
 

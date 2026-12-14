@@ -1,11 +1,37 @@
 # Automated verification
 
-- `verify`: signed generic MetaQuotes installer, PowerShell syntax checks, 10 deterministic journal parser cases, clean native compilation and all 68 native assertions. No account credentials.
-- `broker`: signed LiteFinance installer; verifies fresh native Network journal records for the exact configured login and demo server, account synchronization, and investor-only access. No MQL5 script or historical download in this job. Clears preexisting journal files in the disposable installation, requires three consecutive successful polls, and fails on timeout or premature terminal exit.
-- `backtest`: starts only when verify and broker succeed. A fresh hosted runner repeats authorization, compiles the EA, and runs all three local Strategy Tester scenarios. Actual historical coverage, native CSV, HTML and execution outcomes are mandatory. The shared FILE_COMMON path follows the documented Windows location, not the broker probe script.
-- `integration`: requires actual success of all three jobs. A skipped job is not success.
+## CI-02 — selective verification
 
-Use the existing MT5_PASSWORD secret (investor password only). Jobs upload separate redacted reports; never upload the terminal account cache or configuration containing the password. Fork PRs do not get secrets. Require verify and integration in branch protection before relying on auto-merge; this change does not modify repository settings.
+The always-triggered `verify.yml` workflow classifies the exact tested Git diff and coordinates two reusable workflows: `docs.yml` (offline documentation checks) and `research.yml` (full broker/Strategy Tester research). There are no workflow-level path filters, so the existing `integration` check remains present on every pull request and master push. The manual Run workflow action requests the complete suite.
+
+| Change category | Documentation | Native verification | Research (43 native scenarios) |
+| --- | --- | --- | --- |
+| README.md, SECURITY.md, Markdown under docs/ only | Required | Not required | Not required |
+| Explicitly allowlisted test-only files | Not required | Required | Not required |
+| Mixed documentation and allowlisted tests | Required | Required | Not required |
+| Trading source, risk, execution, symbol/configuration, research plan, CI infrastructure or any unknown path | Required | Required | Required |
+| Manual run, empty/unavailable diff, missing base or rewritten history | Required | Required | Required |
+
+The classifier uses complete checkout history, the PR event base or push-before SHA and the exact tested checkout. Renames are treated as additions/deletions so moving trading code into docs cannot take the documentation-only route. Unknown paths default to full. Only explicitly listed test files can use the verify-only route; new test paths are full until reviewed. Do not mark an unexecuted stage as passed.
+
+- `classify`: Ubuntu runner; deterministic routing and gate tests, exact Git diff and route outputs.
+- `docs`: reusable documentation workflow; checks tracked UTF-8 Markdown and local inline/reference-definition file links, with offline fixture tests. No network link crawling or heading-anchor validation; not a full Markdown linter.
+- `verify`: signed generic MetaQuotes installer; PowerShell syntax, journal and Python tests, clean compilation, 68 native assertions. No account credentials.
+- `research`: invoked only for the full route after successful verify. Explicitly forwards only the existing investor-access secret. Contains broker, backtest (24 native cost/tick-model runs), walkforward (19 native research runs) and an internal research gate requiring all three to succeed.
+- `integration`: always runs; validates successful classification, all required stage results and only the exact policy-authorized skips. Unexpected skips, failure, cancellation or missing evidence fail the gate. The legacy check name is preserved.
+
+Keep `integration` as the required branch-protection check when configuring GitHub rules. Do not require conditional individual jobs as independent mandatory checks. Repository settings have not been modified. Fork PRs never receive broker credentials: docs/test-only changes may complete their applicable checks; a full-route fork PR remains blocked until full research is run on a trusted same-repository branch. There is no pull_request_target usage.
+
+CI-02 adds 21 routing/gate tests and 9 documentation checker tests; 30 new tests (174 unique software checks when the complete suite runs, excluding repeated lightweight checks). No change to strategies, risk, native research criteria or tester settings. Actual success is required before merge. Technical CI remains separate from the [Phase 02 performance gate](MVP-02.md).
+
+## Research workflow details
+
+- `broker`: signed LiteFinance installer; fresh native journal authorization, exact demo login/server, synchronization and investor-only access. No historical download or MQL script.
+- `backtest`: after broker success, fresh runner reconnects, resolves the symbol, compiles the EA and runs the required historical matrix with native CSV/HTML and cost/history checks.
+- `walkforward`: after backtest success, fresh runner runs the locked training-only selection and reserved evaluation with native audit evidence.
+- `research-gate`: actual success of broker, backtest and walkforward, never an unexpected skip.
+
+Use the existing MT5_PASSWORD secret (investor password only). Redacted artifacts remain separate; never upload account configuration or terminal cache containing access credentials.
 
 ## Diagnostic history
 
@@ -33,4 +59,4 @@ Run 21 completed all 18 native simulations, but all nine Model=4 runs explicitly
 
 ## MVP-02C walk-forward research
 
-After successful standard 24-run backtest/cost evidence, a separate `walkforward` job uses the same signed broker setup and native tester runner in generated-tick mode. The frozen plan adds 19 native runs, training cost audits, a SHA-256-bound training-only selection manifest, then forward and final runs. The integration gate now requires `walkforward` in addition to the prior jobs; no profitability threshold or live configuration change. See [MVP-02C](MVP-02C.md). Existing older real-tick gaps remain unresolved, as does live/demo fill validation.
+After successful standard 24-run backtest/cost evidence, a separate `walkforward` job uses the same signed broker setup and native tester runner in generated-tick mode. The frozen plan adds 19 native runs, training cost audits, a SHA-256-bound training-only selection manifest, then forward and final runs. At MVP-02C the integration gate was extended to require `walkforward`; CI-02 preserves this requirement inside the reusable research workflow; no profitability threshold or live configuration change. See [MVP-02C](MVP-02C.md). Existing older real-tick gaps remain unresolved, as does live/demo fill validation.
