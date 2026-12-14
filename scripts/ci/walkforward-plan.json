@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "model": "every_tick_generated",
+  "candidates": [
+    {
+      "name": "ema-7-18",
+      "execution": 1,
+      "fast": 7,
+      "slow": 18
+    },
+    {
+      "name": "ema-9-21",
+      "execution": 1,
+      "fast": 9,
+      "slow": 21
+    },
+    {
+      "name": "ema-12-26",
+      "execution": 1,
+      "fast": 12,
+      "slow": 26
+    },
+    {
+      "name": "ema-15-35",
+      "execution": 1,
+      "fast": 15,
+      "slow": 35
+    }
+  ],
+  "eligibility": {
+    "minimum_trades": 20,
+    "maximum_equity_drawdown_pct": 5,
+    "positive_net_profit": true
+  },
+  "folds": [
+    {
+      "id": "fold-01",
+      "train": {
+        "id": "wf-train-01",
+        "role": "walk-forward-training",
+        "from": "2025.04.07",
+        "to": "2025.05.31"
+      },
+      "forward": {
+        "id": "wf-forward-01",
+        "role": "walk-forward-evaluation",
+        "from": "2025.06.02",
+        "to": "2025.06.28"
+      }
+    },
+    {
+      "id": "fold-02",
+      "train": {
+        "id": "wf-train-02",
+        "role": "walk-forward-training",
+        "from": "2025.07.07",
+        "to": "2025.08.30"
+      },
+      "forward": {
+        "id": "wf-forward-02",
+        "role": "walk-forward-evaluation",
+        "from": "2025.09.01",
+        "to": "2025.09.27"
+      }
+    }
+  ],
+  "final": {
+    "id": "wf-final",
+    "role": "reserved-final-evaluation",
+    "from": "2025.10.06",
+    "to": "2025.11.01"
+  }
+}
