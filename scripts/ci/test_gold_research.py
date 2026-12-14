@@ -103,8 +103,22 @@ class GoldResearchTests(unittest.TestCase):
             rows = fixture(spec)
             rows[1][key] = value
             self.save(spec, rows)
-            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "evidence mismatch"):
-                gold.load_matrix(self.root, spec, INSTRUMENT, COMMIT)
+            with self.subTest(key=key):
+                # The valid control row is audited before the altered row is
+                # checked. Supply synthetic evidence only in this unit test.
+                with patch("walkforward.audit_case", side_effect=fake_audit) as audit:
+                    with self.assertRaisesRegex(ValueError, "evidence mismatch"):
+                        gold.load_matrix(self.root, spec, INSTRUMENT, COMMIT)
+                    audit.assert_called_once()
+                    self.assertEqual(audit.call_args.args[1]["scenario"], "signal-only")
+
+    def test_missing_native_audit_still_fails_closed(self):
+        spec = self.train[0]
+        self.save(spec)
+        # No mock here: summaries alone must never pass the real audit.
+        with self.assertRaises(FileNotFoundError) as error:
+            gold.load_matrix(self.root, spec, INSTRUMENT, COMMIT)
+        self.assertEqual(Path(error.exception.filename).name, "audit-deals.csv")
 
     def test_lock_does_not_read_forward_data(self):
         training = [fixture(s) for s in self.train]
