@@ -1,16 +1,31 @@
 # Development roadmap
 
-Each phase is a small, testable increment. The sequence may change based on evidence; no dates or performance targets are committed yet.
+Each phase is a small, testable increment. The sequence follows evidence rather than deadlines. As agreed on 2026-12-14, Phase 02 must demonstrate credible, after-cost, positive and robust performance before platform expansion begins. The agreed research thresholds are in [MVP-02](MVP-02.md); they are not profit promises or production risk approvals.
 
 | Phase | Deliverable | Exit gate |
 | --- | --- | --- |
-| MVP-01 | Standalone MQL5 trading core, one strategy, configuration, logs and demo-only execution. | Compiles; deterministic rules and risk tests pass; demo smoke test succeeds. |
-| MVP-02 | Backtest and forward-demo evaluation. | Reproducible baseline, documented costs, out-of-sample results and known limitations. |
-| MVP-03 | Laravel integration and durable data. | Authenticated API, idempotency, recovery and disconnect tests pass. |
-| MVP-04 | Telegram bot for signals, status and authorized controls. | Access control, stale-command handling and notification failure tests pass. |
-| MVP-05 | OpenAI integration in shadow mode. | Structured output validation, budgets, replay and baseline comparison available. |
-| MVP-06 | Controlled AI-assisted decision making and semi-automatic workflow. | Measured benefit versus baseline and verified risk gates; demo only until separately approved. |
-| MVP-07 | Web dashboard and versioned configuration. | Reporting and configuration changes are auditable and reversible. |
-| MVP-08 | Measured scale improvements, multiple symbols/accounts/strategies and optional MCP. | Load, isolation and failure-recovery tests satisfy agreed targets. |
+| MVP-01 | Standalone MQL5 trading core, configuration, logs and demo-only execution. | Clean compilation and deterministic risk/execution tests; historical integration established. Dedicated demo execution checks are tracked in MVP-02D and remain mandatory. |
+| MVP-02 | Research, strategy improvement and historical/forward-demo validation. | Complete MVP-02A–F and obtain documented Phase 02 acceptance; no unresolved material execution or data-quality blockers. |
+| MVP-03 | Laravel integration and durable data. | **Blocked until MVP-02 is accepted.** Then authenticated API, idempotency, recovery and disconnect tests. |
+| MVP-04 | Telegram bot for signals, status and authorized controls. | Access control, stale-command handling and notification failure tests. |
+| MVP-05 | OpenAI integration in shadow mode. | Structured output validation, budgets, replay and measured comparison with the validated non-AI baseline. |
+| MVP-06 | Controlled AI-assisted decision making and semi-automatic workflow. | Measured incremental benefit and verified hard risk gates; demo only until separately approved. |
+| MVP-07 | Web dashboard and versioned configuration. | Auditable and reversible reporting and configuration changes. |
+| MVP-08 | Measured scale improvements, multiple symbols/accounts and optional MCP. | Load, isolation and failure-recovery tests satisfy agreed targets. |
 
-The first two phases require neither Laravel nor AI. No real-money release is authorized by this roadmap. A separate readiness and risk review is required.
+## Phase 02 sequence
+
+| Increment | Responsibility | Status at 2026-12-14 |
+| --- | --- | --- |
+| MVP-02A | Frozen multi-window evaluation. | Merged; historical research baseline, not proven profitable. |
+| MVP-02B | Deal-cost reconciliation, spread and entry-slippage audit, tick-model comparison. | Merged; recent real-tick evidence verified, older history gaps remain. |
+| MVP-02C | Training-only parameter selection, walk-forward folds and locked final evaluation. | PR #7 under review; full CI not yet confirmed at the documentation snapshot. |
+| MVP-02D | Dedicated forward-demo operational smoke: permissions, fills/rejections, attached stops, ledger restart, disconnect and uncertain submissions. | Planned; next after MVP-02C. |
+| MVP-02E | Analyze losses and improve strategy incrementally with controlled comparisons. | Planned. |
+| MVP-02F | Freeze a candidate and validate sustained after-cost profitability and robustness using independent real-tick and forward-demo evidence. | Planned; mandatory business/research gate before MVP-03. |
+
+The initial focus is one EUR/USD instrument and the existing MQL5 core. Do not start Laravel, Telegram, dashboard or runtime AI integration while Phase 02 is incomplete. Keep implementation simple; add strategy variants and filters one at a time, retaining only measured improvements. Never increase risk merely to turn negative returns positive.
+
+Technical CI must pass before any merge; negative but valid research results may still pass technical CI. Phase 02 acceptance is a separate, explicit decision based on performance and evidence quality.
+
+No real-money release is authorized by this roadmap. A separate readiness and risk review is required even if Phase 02 succeeds.
