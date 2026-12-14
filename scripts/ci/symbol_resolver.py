@@ -1,20 +1,33 @@
-"""Deterministic, dependency-free policy for resolving a broker's FX symbol."""
+"""Deterministic, dependency-free policy for resolving a broker's research instrument."""
 import math
 import re
 
 SAFE_NAME = re.compile(r"[A-Za-z0-9._#-]{1,63}\Z")
 
 
-def eligible(symbol, base, quote):
-    # MT5: FOREX=0, CFD=3, CFDLEVERAGE=4, FOREX_NO_LEVERAGE=5.
-    # Only the explicit XAU/USD pair may use the supported CFD modes.
-    modes = (0, 3, 4, 5) if (base, quote) == ("XAU", "USD") else (0, 5)
-    # SYMBOL_TRADE_MODE_FULL=4; exclude custom, close-only and disabled symbols.
+# ENUM_SYMBOL_CALC_MODE values used by MT5.
+FX_MODES = (0, 5)       # FOREX, FOREX_NO_LEVERAGE
+GOLD_MODES = (0, 2, 4, 5)  # FOREX, CFD, CFDLEVERAGE, FOREX_NO_LEVERAGE
+
+
+def eligible(symbol, base, quote, *, server=None):
+    gold = (base, quote) == ("XAU", "USD")
+    # Run 4 verified this exact alias on this exact demo server. Its broker
+    # metadata declares USD/USD rather than XAU/USD. Do not generalize this
+    # exception to other aliases, servers, calculation modes or contract sizes.
+    litefinance_gold = (
+        gold and server == "LiteFinance-MT5-Demo"
+        and symbol.name == "XAUUSD_o"
+        and symbol.currency_base == "USD"
+        and symbol.currency_profit == "USD"
+        and symbol.trade_calc_mode == 2
+        and symbol.trade_contract_size == 100
+    )
     return (
-        symbol.currency_base == base
-        and symbol.currency_profit == quote
+        ((symbol.currency_base == base and symbol.currency_profit == quote)
+         or litefinance_gold)
         and not symbol.custom
-        and symbol.trade_calc_mode in modes
+        and symbol.trade_calc_mode in (GOLD_MODES if gold else FX_MODES)
         and symbol.trade_mode == 4
         and math.isfinite(symbol.trade_contract_size)
         and symbol.trade_contract_size > 0
@@ -22,9 +35,9 @@ def eligible(symbol, base, quote):
     )
 
 
-def resolve_symbol(symbols, base, quote, preferred=None):
+def resolve_symbol(symbols, base, quote, preferred=None, *, server=None):
     candidates = sorted(
-        (s for s in symbols if eligible(s, base, quote)), key=lambda s: s.name
+        (s for s in symbols if eligible(s, base, quote, server=server)), key=lambda s: s.name
     )
     if not candidates:
         raise ValueError("SYMBOL_NOT_FOUND")
