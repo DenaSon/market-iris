@@ -115,13 +115,13 @@ public:
                           signal.id, MI_ActionName(signal.action), signal.reason,
                           (long)signal.bar_time, signal.close_price, signal.fast_ema,
                           signal.slow_ema, signal.atr));
-      MI_ContextBegin(m_config,signal,m_risk.demo_execution);
+      MI_ContextBegin(m_config,signal,m_risk.demo_execution,rates);
       if(MI_ContextAllowsEntry(signal,m_risk.demo_execution))
          m_execution.Process(m_config,m_risk,signal);
       else
          MI_Log("INFO","RESEARCH_ENTRY_BLOCKED",m_config.symbol,m_config.timeframe,
                 "id="+signal.id+" reason="+mi_context_reason);
-      MI_ContextRecord(m_config,signal,rates);
+      MI_ContextRecord(m_config,signal);
    }
 
    void Stop(const int reason)

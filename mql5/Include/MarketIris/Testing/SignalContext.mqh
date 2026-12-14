@@ -4,7 +4,7 @@
 #include <MarketIris/Strategy/Indicators.mqh>
 #include <MarketIris/Signals/Signal.mqh>
 
-// Tester-only observation. Never used to accept/reject an entry.
+// Tester-only observation and explicitly opted-in fixed research gates.
 #define MI_CONTEXT_BARS 70
 #define MI_CONTEXT_PERIOD 14
 
@@ -86,7 +86,8 @@ bool MI_ContextHigher(const string symbol,const ENUM_TIMEFRAMES tf,const datetim
 
 bool mi_context_enabled=false,mi_context_valid=true,mi_context_quote=false;
 bool mi_context_adx_filter=false,mi_context_h1_ready=false;
-SMIContextFeatures mi_context_h1;
+bool mi_context_breakout_filter=false,mi_context_m15_ready=false;
+SMIContextFeatures mi_context_h1,mi_context_m15;
 int mi_context_file=INVALID_HANDLE;
 long mi_context_rows=0,mi_context_buy=0,mi_context_sell=0,mi_context_none=0,mi_context_pending=0;
 datetime mi_context_asof=0;
@@ -116,13 +117,15 @@ void MI_ContextClose()
    if(mi_context_file!=INVALID_HANDLE){FileClose(mi_context_file);mi_context_file=INVALID_HANDLE;}
    mi_context_enabled=false;
    mi_context_adx_filter=false;
+   mi_context_breakout_filter=false;
 }
 
-void MI_ContextStart(const string id,const bool requested,const bool adx_filter=false)
+void MI_ContextStart(const string id,const bool requested,const bool adx_filter=false,const bool breakout_filter=false)
 {
    MI_ContextClose();
    mi_context_enabled=requested && MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_OPTIMIZATION) && id!="";
    mi_context_adx_filter=mi_context_enabled && adx_filter;
+   mi_context_breakout_filter=mi_context_enabled && breakout_filter;
    mi_context_valid=true;
    mi_context_id=id;
    mi_context_rows=0;mi_context_buy=0;mi_context_sell=0;mi_context_none=0;mi_context_pending=0;
@@ -139,7 +142,7 @@ void MI_ContextPending()
    if(mi_context_enabled) mi_context_pending++;
 }
 
-void MI_ContextBegin(const SMarketIrisConfig &config,const SMarketIrisSignal &signal,const bool execution)
+void MI_ContextBegin(const SMarketIrisConfig &config,const SMarketIrisSignal &signal,const bool execution,const MqlRates &rates[])
 {
    if(!mi_context_enabled) return;
    mi_context_asof=TimeCurrent();
@@ -152,6 +155,9 @@ void MI_ContextBegin(const SMarketIrisConfig &config,const SMarketIrisSignal &si
    mi_context_ask=(mi_context_quote?quote.ask:0);
    ZeroMemory(mi_context_h1);
    mi_context_h1_ready=MI_ContextHigher(config.symbol,PERIOD_H1,mi_context_asof,mi_context_h1);
+   ZeroMemory(mi_context_m15);
+   mi_context_m15_ready=config.timeframe==PERIOD_M15 && MI_ContextFeatures(rates,mi_context_m15) &&
+                       mi_context_m15.bar==signal.bar_time && MI_ContextClosed(mi_context_m15.bar,900,mi_context_asof);
 }
 void MI_ContextOutcome(const string status,const string reason,const ulong deal=0)
 {
@@ -169,15 +175,33 @@ bool MI_AdxStrengthPass(const bool ready,const double adx)
           StringToDouble(MI_ContextNum(adx))>=25.0;
 }
 
+// Match exactly the serialized closed-candle evidence (including equality).
+bool MI_BreakoutPass(const bool ready,const SMarketIrisSignal &signal,const SMIContextFeatures &f)
+{
+   if(!ready || f.bar!=signal.bar_time || !MathIsValidNumber(f.close) ||
+      !MathIsValidNumber(f.prior_high) || !MathIsValidNumber(f.prior_low) ||
+      f.prior_low<=0 || f.prior_high<f.prior_low || f.close<=0) return false;
+   const double close=StringToDouble(MI_ContextNum(f.close));
+   if(signal.action==MI_SIGNAL_BUY) return close>=StringToDouble(MI_ContextNum(f.prior_high));
+   if(signal.action==MI_SIGNAL_SELL) return close<=StringToDouble(MI_ContextNum(f.prior_low));
+   return false;
+}
+
 bool MI_ContextAllowsEntry(const SMarketIrisSignal &signal,const bool execution)
 {
-   if(!mi_context_adx_filter || !execution || signal.action==MI_SIGNAL_NONE) return true;
-   if(MI_AdxStrengthPass(mi_context_h1_ready,mi_context_h1.adx)) return true;
+   if(!execution || signal.action==MI_SIGNAL_NONE) return true;
+   if(mi_context_breakout_filter)
+   {
+      if(MI_BreakoutPass(mi_context_m15_ready,signal,mi_context_m15)) return true;
+      MI_ContextOutcome("BLOCKED",(mi_context_m15_ready?"BREAKOUT_NOT_CONFIRMED":"BREAKOUT_DATA_UNAVAILABLE"));
+      return false;
+   }
+   if(!mi_context_adx_filter || MI_AdxStrengthPass(mi_context_h1_ready,mi_context_h1.adx)) return true;
    MI_ContextOutcome("BLOCKED",(mi_context_h1_ready?"ADX_BELOW_THRESHOLD":"ADX_DATA_UNAVAILABLE"));
    return false;
 }
 
-void MI_ContextRecord(const SMarketIrisConfig &config,const SMarketIrisSignal &signal,const MqlRates &rates[])
+void MI_ContextRecord(const SMarketIrisConfig &config,const SMarketIrisSignal &signal)
 {
    if(!mi_context_enabled) return;
    mi_context_rows++;
@@ -185,10 +209,8 @@ void MI_ContextRecord(const SMarketIrisConfig &config,const SMarketIrisSignal &s
    else if(signal.action==MI_SIGNAL_SELL) mi_context_sell++;
    else mi_context_none++;
    if(mi_context_file==INVALID_HANDLE || mi_context_status=="PENDING"){mi_context_valid=false;return;}
-   SMIContextFeatures m15,h4;
-   ZeroMemory(m15);ZeroMemory(h4);
-   const bool local_ready=config.timeframe==PERIOD_M15 && MI_ContextFeatures(rates,m15) &&
-                          m15.bar==signal.bar_time && MI_ContextClosed(m15.bar,900,mi_context_asof);
+   SMIContextFeatures h4;
+   ZeroMemory(h4);
    // H1 is the exact decision-time snapshot; H4 remains observational.
    const bool h4_ready=MI_ContextHigher(config.symbol,PERIOD_H4,mi_context_asof,h4);
    const string row=mi_context_id+";"+IntegerToString((long)signal.bar_time)+";"+IntegerToString((long)mi_context_asof)+";"+
@@ -196,7 +218,7 @@ void MI_ContextRecord(const SMarketIrisConfig &config,const SMarketIrisSignal &s
        StringFormat("%I64u",mi_context_deal)+";"+(mi_context_quote?"READY":"UNAVAILABLE")+";"+
        (mi_context_quote?MI_ContextNum(mi_context_bid):"")+";"+(mi_context_quote?MI_ContextNum(mi_context_ask):"")+";"+
        MI_ContextNum(signal.fast_ema)+";"+MI_ContextNum(signal.slow_ema)+";"+MI_ContextNum(signal.atr)+";"+
-       MI_ContextPack(local_ready,m15)+";"+MI_ContextPack(mi_context_h1_ready,mi_context_h1)+";"+MI_ContextPack(h4_ready,h4);
+       MI_ContextPack(mi_context_m15_ready,mi_context_m15)+";"+MI_ContextPack(mi_context_h1_ready,mi_context_h1)+";"+MI_ContextPack(h4_ready,h4);
    if(FileWriteString(mi_context_file,row+"\r\n")!=(uint)(StringLen(row)+2)) mi_context_valid=false;
 }
 

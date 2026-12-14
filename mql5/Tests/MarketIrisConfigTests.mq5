@@ -250,6 +250,39 @@ void MI_TestSignalContext(int &failures)
    MI_ContextClose();
 }
 
+void MI_TestBreakout(int &failures)
+{
+   SMarketIrisSignal signal;
+   SMIContextFeatures f;
+   ZeroMemory(f);
+   signal.bar_time=100; signal.action=MI_SIGNAL_BUY;
+   f.bar=100; f.prior_high=110; f.prior_low=90; f.close=110;
+   MI_Expect(MI_BreakoutPass(true,signal,f),"breakout_buy_equal",failures);
+   f.close=111;
+   MI_Expect(MI_BreakoutPass(true,signal,f),"breakout_buy_above",failures);
+   f.close=109;
+   MI_Expect(!MI_BreakoutPass(true,signal,f),"breakout_buy_inside",failures);
+   signal.action=MI_SIGNAL_SELL; f.close=90;
+   MI_Expect(MI_BreakoutPass(true,signal,f),"breakout_sell_equal",failures);
+   f.close=89;
+   MI_Expect(MI_BreakoutPass(true,signal,f),"breakout_sell_below",failures);
+   f.close=91;
+   MI_Expect(!MI_BreakoutPass(true,signal,f),"breakout_sell_inside",failures);
+   f.close=89;
+   MI_Expect(!MI_BreakoutPass(false,signal,f),"breakout_unavailable",failures);
+   f.bar=101;
+   MI_Expect(!MI_BreakoutPass(true,signal,f),"breakout_wrong_bar",failures);
+   f.bar=100; f.prior_low=0;
+   MI_Expect(!MI_BreakoutPass(true,signal,f),"breakout_invalid_range",failures);
+   f.prior_low=90; signal.action=MI_SIGNAL_NONE;
+   MI_Expect(!MI_BreakoutPass(true,signal,f),"breakout_no_signal",failures);
+   MI_ContextStart("test",true,false,true);
+   MI_Expect(!mi_context_breakout_filter,"breakout_disabled_outside_research",failures);
+   MI_ContextClose();
+   signal.action=MI_SIGNAL_BUY;
+   MI_Expect(MI_ContextAllowsEntry(signal,true),"disabled_filter_does_not_change_base",failures);
+}
+
 void OnStart()
 {
    int failures = 0;
@@ -295,13 +328,14 @@ void OnStart()
    MI_TestRisk(failures);
    MI_TestMarketClosedRecovery(failures);
    MI_TestSignalContext(failures);
+   MI_TestBreakout(failures);
    MI_Expect(MI_AdxStrengthPass(true,25.0),"adx_threshold_inclusive",failures);
    MI_Expect(!MI_AdxStrengthPass(true,24.99),"adx_weak_trend_blocked",failures);
    MI_Expect(!MI_AdxStrengthPass(false,100.0),"adx_missing_data_blocked",failures);
    MI_Expect(MI_AdxStrengthPass(true,60.0) && !MI_AdxStrengthPass(true,101.0),"adx_valid_range",failures);
    MI_Expect(!mi_context_adx_filter,"adx_disabled_outside_research",failures);
 
-   string summary = StringFormat("SUMMARY total=100 failed=%d", failures);
+   string summary = StringFormat("SUMMARY total=112 failed=%d", failures);
    Print("[MarketIrisTest] ", summary);
    int handle = FileOpen("marketiris-test-result.txt", FILE_WRITE | FILE_TXT | FILE_ANSI);
    if(handle == INVALID_HANDLE)
