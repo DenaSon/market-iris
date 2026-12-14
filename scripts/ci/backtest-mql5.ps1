@@ -6,7 +6,7 @@ param(
     [Parameter(Mandatory)][string]$DataRoot,
     [Parameter(Mandatory)][hashtable]$Demo,
     [Parameter(Mandatory)][string]$Symbol,
-    [ValidateSet('development','holdout-01','holdout-02')][string]$Window='development',
+    [ValidateSet('development','holdout-01','holdout-02','recent-coverage')][string]$Window='development',
     [ValidateSet('generated','real')][string]$TickModel='generated'
 )
 $ErrorActionPreference='Stop'
@@ -163,7 +163,7 @@ ShutdownTerminal=1
                         $offset=if($logOffsets.ContainsKey($_.FullName)){$logOffsets[$_.FullName]}else{0}
                         if($offset -gt $allLines.Count){$offset=0}
                         $allLines | Select-Object -Skip $offset |
-                            Where-Object {$_ -match '(?i)real ticks|real tick|tick generating|tick generation|generating based|ticks synchronized|minute bars|history quality|ticks,.*bars generated|tick volumes|tick data|testing of|InpBacktestRunId'} |
+                            Where-Object {$_ -match '(?i)real ticks|real tick|ticks data begins|history ticks|ticks downloaded|tick generating|tick generation|generating based|ticks synchronized|minute bars|history quality|ticks,.*bars generated|tick volumes|tick data|testing of|InpBacktestRunId'} |
                             Where-Object {$_ -notmatch '(?i)password|credential|token|secret'} |
                             ForEach-Object {$_.Replace($investorPassword,'[redacted]').Replace($Demo.Login,'[redacted]')} |
                             Add-Content -LiteralPath $historyEvidence -Encoding utf8
