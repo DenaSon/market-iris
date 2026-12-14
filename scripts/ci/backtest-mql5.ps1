@@ -31,7 +31,7 @@ if($ComparisonSpec){
     if($plan.canonical -cne $Canonical -or $plan.symbol -cne $Symbol -or @($plan.windows).Count -ne 1 -or $plan.tick_model -cne $TickModel){throw 'Comparison spec does not match actual symbol or model'}
     $spreadPoints=[int]$plan.spread_points
     $deviationPoints=[int]$plan.deviation_points
-    if($spreadPoints -lt 1 -or $spreadPoints -gt 100000 -or $deviationPoints -lt 1 -or $deviationPoints -gt 100000){throw 'Invalid comparison quote limits'}
+    if($spreadPoints -lt 1 -or $spreadPoints -gt 100 -or $deviationPoints -lt 0 -or $deviationPoints -gt 30){throw 'Invalid comparison quote limits'}
     $out=Join-Path $Reports "runs/$Canonical/$TickModel/$Window"
 }elseif($ResearchSpec){
     if($Canonical -ne 'EURUSD'){throw 'Existing research is EURUSD only'}
