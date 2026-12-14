@@ -1,5 +1,8 @@
 import importlib.util
+import json
+import tempfile
 import unittest
+from pathlib import Path
 from datetime import date
 import data_audit as a
 
@@ -48,6 +51,25 @@ class AuditTests(unittest.TestCase):
             a.report(rows[:-1])
         with self.assertRaises(ValueError):
             a.report(rows+[rows[0]])
+
+    def test_final_report_serialization_preserves_plan_and_results(self):
+        rows=[row(day.isoformat(),period=name,weekday=day.weekday()<5)
+              for name,start,end,_ in a.PERIODS for day in a.days(start,end)]
+        lock=dict(schema=1,source_commit="fixture",periods=a.PERIODS,terminal_maxbars=100000)
+        payload=a.final_payload(lock,rows)
+        self.assertEqual(payload["requested_periods"],a.PERIODS)
+        self.assertEqual(set(payload["periods"]),{p[0] for p in a.PERIODS})
+        self.assertEqual(payload["terminal_maxbars"],100000)
+        self.assertTrue(payload["six_month_screen"])
+        self.assertFalse(payload["full_real_tick_history_proven"])
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/"data-audit.json"
+            a.write_json(path,payload)
+            restored=json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(restored["requested_periods"],[list(p) for p in a.PERIODS])
+            self.assertEqual(restored["periods"],payload["periods"])
+        with self.assertRaises(ValueError):
+            a.final_payload({**lock,"verdict":"unexpected"},rows)
 
     @unittest.skipUnless(importlib.util.find_spec("numpy"),"native adapter dependency installed on Windows")
     def test_native_arrays(self):

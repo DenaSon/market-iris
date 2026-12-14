@@ -33,3 +33,7 @@ If broker data insufficient, evaluate independent bid/ask history from Dukascopy
 References: https://www.mql5.com/en/docs/python_metatrader5/mt5copyticksrange_py and https://www.mql5.com/en/docs/python_metatrader5/mt5copyratesrange_py.
 
 CI: dedicated data-audit workflow, read-only broker authorization, native history adapter and offline fixtures. No MQL5 changes. Integration remains fail-closed for shared runner/policy changes. Audit outcomes pending actual broker run. 06B remains blocked until review of results and an explicit next research protocol.
+
+## First-run report repair
+
+CI 49327070811 completed all 315 requested day inventories (artifact 16774504757), but final JSON construction failed because both the frozen lock and measured result used the key `periods`. Preserve the lock's planned intervals as `requested_periods` in the final payload, separately from measured `periods`; test JSON round-trip and conflicting keys. Raw evidence in this failed run returned 36,087,830 valid ticks (July 6 through December 11, 2026), 98,991 in-range M1 bars (September 2 through December 11), with 100% quote-minute coverage of those valid bars, and 213 out-of-range bar records on earlier date requests. No ticks returned in June, 2024 Q4 or the four 2021 samples. This is a partial inventory, not evidence that the broker has no older data. Record terminal maxbars and returned M1 time bounds to diagnose possible terminal history limits. No change to requested dates, quality thresholds, access model, or trading logic. Full coverage remains unverified.

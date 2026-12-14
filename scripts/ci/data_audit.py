@@ -55,12 +55,16 @@ def describe_day(day, rates, ticks, tick_error=None, rate_error=None):
                 duplicate_bar_times=0,equal_tick_timestamps=0,tick_only_minutes=0,
                 internal_gap_minutes=0,largest_internal_gap_seconds=0,
                 first_tick_msc=None,last_tick_msc=None,spread_median=None,spread_p95=None,
-                bar_sha256=None,tick_sha256=None)
+                bar_sha256=None,tick_sha256=None,
+                returned_bar_min_epoch=None,returned_bar_max_epoch=None)
     bt=np.array([],dtype=np.int64)
     tm=np.array([],dtype=np.int64)
     if rates is not None:
         result["bar_sha256"]=hashlib.sha256(rates.tobytes()).hexdigest()
         rt=rates["time"].astype(np.int64)
+        if len(rt):
+            result["returned_bar_min_epoch"]=int(rt.min())
+            result["returned_bar_max_epoch"]=int(rt.max())
         in_range=(rt>=lo)&(rt<hi)
         result["out_of_range_bars"]=int((~in_range).sum())
         valid=in_range&(rt%60==0)&np.isfinite(rates["open"])&np.isfinite(rates["high"])&np.isfinite(rates["low"])&np.isfinite(rates["close"])
@@ -142,6 +146,19 @@ def report(rows):
                 full_real_tick_history_proven=False,holdout_approved=False,automatic_promotion=False)
 
 
+def final_payload(lock, rows):
+    # The plan and measured period summaries have different schemas.
+    # Preserve both explicitly; refuse any unexpected collision.
+    result=report(rows)
+    if "periods" not in lock or "requested_periods" in lock:
+        raise ValueError("Invalid history audit lock")
+    metadata={k:v for k,v in lock.items() if k!="periods"}
+    metadata["requested_periods"]=lock["periods"]
+    if metadata.keys() & result.keys():
+        raise ValueError("Conflicting history audit report keys")
+    return {**metadata,**result}
+
+
 def session(mt5,args,identity):
     a,t=mt5.account_info(),mt5.terminal_info()
     if (a is None or t is None or not t.connected or a.login!=args.login or a.server!=args.server
@@ -187,6 +204,7 @@ def main():
             raise RuntimeError("HISTORY_AUDIT_SYMBOL_SELECT_FAILED")
         lock=dict(schema=1,source_commit=args.commit,server=args.server,symbol=symbol,
                   api_version=mt5.__version__,terminal_version=list(mt5.version()),
+                  terminal_maxbars=int(mt5.terminal_info().maxbars),
                   policy=POLICY,periods=PERIODS,calendar="UTC API epochs, no claim of server-session equivalence",
                   price_series_exported=False)
         write_json(args.reports/"data-audit-lock.json",lock)
@@ -209,8 +227,8 @@ def main():
                 write_json(args.reports/"data-audit-days.json",rows)
                 print(f"HISTORY DAY {name} {day.isoformat()} bars={row['bars']} ticks={row['ticks']} covered={row['covered_minutes']}",flush=True)
             session(mt5,args,identity)
-        result=report(rows)
-        write_json(args.reports/"data-audit.json",dict(**lock,**result))
+        result=final_payload(lock,rows)
+        write_json(args.reports/"data-audit.json",result)
         lines=["# MVP-02E-06A — historical data audit","","Read-only native history; no strategy or price-return analysis.",
                f"Coverage verdict: **{result['verdict']}**.","",
                "| Period | M1 bars | Native ticks | Covered M1 % | Valid quotes % | Quality screen |",
