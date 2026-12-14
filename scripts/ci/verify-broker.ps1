@@ -90,7 +90,14 @@ try {
         & $discoveryPython -B (Join-Path $PSScriptRoot 'evaluation_report.py') --plan $planPath --reports $reports --commit $env:GITHUB_SHA
         if($LASTEXITCODE -ne 0){throw 'Evaluation evidence validation failed'}
         & $discoveryPython -B (Join-Path $PSScriptRoot 'cost_audit.py') --reports $reports --commit $env:GITHUB_SHA
-        if($LASTEXITCODE -ne 0){throw 'Cost and tick-model evidence validation failed'}
+        $auditExit=$LASTEXITCODE
+        if($auditExit -ne 0){
+            $auditSummary=Join-Path $reports 'cost-audit/audit.md'
+            if($env:GITHUB_STEP_SUMMARY -and (Test-Path -LiteralPath $auditSummary)){
+                Get-Content -LiteralPath $auditSummary | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+            }
+            throw 'Cost or real-tick data evidence validation failed; see retained reports'
+        }
         if($env:GITHUB_STEP_SUMMARY){
             Get-Content -LiteralPath (Join-Path $reports 'evaluation/evaluation.md') | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
             Get-Content -LiteralPath (Join-Path $reports 'cost-audit/audit.md') | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
