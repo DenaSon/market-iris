@@ -1,4 +1,4 @@
-param([ValidateSet('connection','backtest')][string]$Mode='connection')
+param([ValidateSet('connection','backtest','walkforward')][string]$Mode='connection')
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -65,7 +65,7 @@ try {
     $compilerVersion = (Get-Item $editor).VersionInfo.FileVersion
     Write-Host "MetaEditor version: $compilerVersion"
 
-    if($Mode -eq 'backtest'){
+    if($Mode -ne 'connection'){
         $mql = Join-Path $portable 'MQL5'
         foreach($subdir in @('Include','Experts','Files')){
             New-Item -ItemType Directory -Force -Path (Join-Path $mql $subdir) | Out-Null
@@ -76,7 +76,7 @@ try {
         Compile-Mql5 $ea $editor $mql
     }
     $demo=Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'demo-account.psd1')
-    $discoveryPython=if($Mode -eq 'backtest'){Join-Path $env:RUNNER_TEMP 'marketiris-discovery/Scripts/python.exe'}else{''}
+    $discoveryPython=if($Mode -ne 'connection'){Join-Path $env:RUNNER_TEMP 'marketiris-discovery/Scripts/python.exe'}else{''}
     if($discoveryPython -and -not (Test-Path -LiteralPath $discoveryPython)){throw 'SYMBOL_DISCOVERY_ENVIRONMENT_MISSING'}
     $probe=& (Join-Path $PSScriptRoot 'broker-session.ps1') -Portable $portable -Reports $reports -Demo $demo -DiscoveryPython $discoveryPython
     if($Mode -eq 'backtest'){
@@ -101,6 +101,24 @@ try {
         if($env:GITHUB_STEP_SUMMARY){
             Get-Content -LiteralPath (Join-Path $reports 'evaluation/evaluation.md') | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
             Get-Content -LiteralPath (Join-Path $reports 'cost-audit/audit.md') | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+        }
+    }elseif($Mode -eq 'walkforward'){
+        $research=Join-Path $PSScriptRoot 'walkforward.py'
+        & $discoveryPython -B $research prepare --reports $reports --commit $env:GITHUB_SHA
+        if($LASTEXITCODE -ne 0){throw 'Research plan validation failed'}
+        foreach($file in (Get-ChildItem -LiteralPath (Join-Path $reports 'training-specs') -Filter '*.json' -File | Sort-Object Name)){
+            & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion -CommonRoot $probe.common_path -DataRoot $probe.data_path -Demo $demo -Symbol $probe.symbol -Window $file.BaseName -ResearchSpec $file.FullName
+        }
+        & $discoveryPython -B $research lock --reports $reports --commit $env:GITHUB_SHA
+        if($LASTEXITCODE -ne 0){throw 'Training evidence or selection lock failed'}
+        # Only after the lock exists may the evaluator run forward and final windows.
+        foreach($file in (Get-ChildItem -LiteralPath (Join-Path $reports 'evaluation-specs') -Filter '*.json' -File | Sort-Object @{Expression={if($_.BaseName -eq 'wf-final'){1}else{0}}},Name)){
+            & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion -CommonRoot $probe.common_path -DataRoot $probe.data_path -Demo $demo -Symbol $probe.symbol -Window $file.BaseName -ResearchSpec $file.FullName
+        }
+        & $discoveryPython -B $research report --reports $reports --commit $env:GITHUB_SHA
+        if($LASTEXITCODE -ne 0){throw 'Walk-forward research evidence validation failed'}
+        if($env:GITHUB_STEP_SUMMARY){
+            Get-Content -LiteralPath (Join-Path $reports 'walkforward.md') | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
         }
     }
 } finally {
