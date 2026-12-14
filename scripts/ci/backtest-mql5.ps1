@@ -87,7 +87,7 @@ foreach($case in $cases) {
     $maxAttempts=if($ComparisonSpec -and $TickModel -eq 'real'){3}else{1}
     for($attempt=1;$attempt -le $maxAttempts;$attempt++){
         $id=[guid]::NewGuid().ToString('N')
-        $stem=if($ComparisonSpec){"marketiris-$Canonical-$Window-$TickModel-$name"}else{"marketiris-$Window-$TickModel-$name"}
+        $stem=if($ComparisonSpec){"marketiris-$Canonical-$Window-$TickModel-$name-attempt$attempt"}else{"marketiris-$Window-$TickModel-$name"}
         $auditPrefix=Join-Path $commonFiles "marketiris-audit-$id"
         $auditFiles=@(
             @{path="$auditPrefix-deals.csv";name='audit-deals.csv'},
