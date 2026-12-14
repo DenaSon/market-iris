@@ -103,7 +103,7 @@ def main():
         if any(properties[key] <= 0 for key in ("point", "tick_size", "contract_size", "volume_min", "volume_max", "volume_step")):
             raise RuntimeError("INVALID_SYMBOL_PROPERTIES")
         write_json(args.reports / "symbol-resolution.json", {
-            "schema": 1, "canonical": "EURUSD", "symbol": chosen.name,
+            "schema": 1, "canonical": args.canonical, "symbol": chosen.name,
             "server": args.server, "common_path": terminal.commondata_path,
             "data_path": terminal.data_path, "properties": properties,
         })
