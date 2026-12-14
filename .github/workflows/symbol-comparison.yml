@@ -1,0 +1,80 @@
+name: MarketIris symbol comparison
+
+# This exploratory experiment is separate from the mandatory existing research matrix.
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/workflows/symbol-comparison.yml'
+      - 'scripts/ci/symbol_comparison.py'
+      - 'scripts/ci/test_symbol_comparison.py'
+      - 'scripts/ci/comparison-history-retry.ps1'
+      - 'scripts/ci/test-comparison-history-retry.ps1'
+      - 'scripts/ci/backtest-mql5.ps1'
+      - 'scripts/ci/verify-broker.ps1'
+      - 'scripts/ci/broker-session.ps1'
+      - 'scripts/ci/discover_symbols.py'
+      - 'scripts/ci/symbol_resolver.py'
+      - 'scripts/ci/demo-account.psd1'
+      - 'scripts/ci/cost_audit.py'
+      - 'scripts/ci/evaluation_report.py'
+      - 'scripts/ci/requirements-symbol-discovery.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: symbol-comparison-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare-symbols:
+    name: compare-symbols
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2022
+    timeout-minutes: 350
+    steps:
+      - name: Checkout tested revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate PowerShell syntax
+        shell: pwsh
+        run: |
+          Get-ChildItem scripts/ci -Recurse -File | Where-Object { $_.Extension -in @('.ps1','.psd1') } | ForEach-Object {
+            $tokens = $null
+            $parseErrors = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$parseErrors)
+            if ($parseErrors.Count -gt 0) {
+              $parseErrors | ForEach-Object { Write-Host $_.ToString() }
+              throw 'Invalid PowerShell syntax'
+            }
+          }
+      - name: Test bounded history cancellation retry policy
+        shell: pwsh
+        run: ./scripts/ci/test-comparison-history-retry.ps1
+      - name: Test instrument comparison evidence offline
+        shell: pwsh
+        run: py -3.12 -B -m unittest discover -s scripts/ci -p 'test_symbol_comparison.py' -v
+      - name: Prepare isolated read-only symbol discovery adapter
+        shell: pwsh
+        run: |
+          py -3.12 -m venv (Join-Path $env:RUNNER_TEMP 'marketiris-discovery')
+          if ($LASTEXITCODE -ne 0) { throw 'Discovery venv creation failed' }
+          $python = Join-Path $env:RUNNER_TEMP 'marketiris-discovery/Scripts/python.exe'
+          & $python -m pip install --disable-pip-version-check --only-binary=:all: -r scripts/ci/requirements-symbol-discovery.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Discovery dependency installation failed' }
+      - name: Compare EURUSD and XAUUSD in 18 native runs
+        shell: pwsh
+        env:
+          MT5_INVESTOR_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+        run: ./scripts/ci/verify-broker.ps1 -Mode comparison
+      - name: Upload instrument comparison reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mql5-symbol-comparison
+          path: ci-artifacts/comparison/
+          if-no-files-found: warn
+          retention-days: 7

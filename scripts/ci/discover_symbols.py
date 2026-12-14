@@ -1,6 +1,7 @@
 """CI-only, read-only MT5 catalog discovery. No trading API calls."""
 import argparse
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -18,7 +19,9 @@ def main():
     parser.add_argument("--server", required=True)
     parser.add_argument("--reports", required=True, type=Path)
     parser.add_argument("--preferred", default=None)
+    parser.add_argument("--canonical", choices=("EURUSD", "XAUUSD"), default="EURUSD")
     args = parser.parse_args()
+    base, quote = args.canonical[:3], args.canonical[3:]
     import MetaTrader5 as mt5
 
     # Attach only to the already authenticated, isolated portable terminal.
@@ -48,20 +51,20 @@ def main():
             raise RuntimeError(f"SYMBOL_CATALOG_UNAVAILABLE code={mt5.last_error()[0]}")
         matches = [
             s for s in symbols if
-            (s.currency_base == "EUR" and s.currency_profit == "USD")
-            or "EURUSD" in s.name.upper()
+            (s.currency_base == base and s.currency_profit == quote)
+            or args.canonical in s.name.upper()
         ]
         # Evidence only; do not dump account details, paths other than the two
         # terminal data roots, or any broker credentials.
         catalog = {
             "server": args.server,
-            "canonical": "EURUSD",
+            "canonical": args.canonical,
             "total_symbols": len(symbols),
             "matches": [
                 {"name": s.name, "base": s.currency_base, "quote": s.currency_profit,
                  "custom": s.custom, "trade_mode": s.trade_mode,
                  "calc_mode": s.trade_calc_mode, "contract_size": s.trade_contract_size,
-                 "eligible": eligible(s, "EUR", "USD")}
+                 "eligible": eligible(s, base, quote, server=args.server)}
                 for s in sorted(matches, key=lambda s: s.name)
             ],
         }
@@ -69,11 +72,11 @@ def main():
         print(f"SYMBOL CATALOG total={len(symbols)} pair_matches={len(matches)}", flush=True)
         for candidate in catalog["matches"]:
             print("SYMBOL CANDIDATE " + json.dumps(candidate), flush=True)
-        chosen = resolve_symbol(symbols, "EUR", "USD", args.preferred)
+        chosen = resolve_symbol(symbols, base, quote, args.preferred, server=args.server)
         if not mt5.symbol_select(chosen.name, True):
             raise RuntimeError(f"SYMBOL_SELECT_FAILED code={mt5.last_error()[0]}")
         confirmed = mt5.symbol_info(chosen.name)
-        if confirmed is None or not confirmed.select or not eligible(confirmed, "EUR", "USD"):
+        if confirmed is None or not confirmed.select or not eligible(confirmed, base, quote, server=args.server):
             raise RuntimeError("SYMBOL_SELECTION_NOT_CONFIRMED")
         account = mt5.account_info()
         terminal = mt5.terminal_info()
@@ -84,12 +87,32 @@ def main():
             or Path(terminal.data_path).resolve() != args.terminal.parent.resolve()
         ):
             raise RuntimeError("SYMBOL_DISCOVERY_SESSION_CHANGED")
+        properties = {
+            "point": confirmed.point, "digits": confirmed.digits,
+            "tick_size": confirmed.trade_tick_size,
+            "tick_value_profit": confirmed.trade_tick_value_profit,
+            "tick_value_loss": confirmed.trade_tick_value_loss,
+            "contract_size": confirmed.trade_contract_size,
+            "volume_min": confirmed.volume_min, "volume_max": confirmed.volume_max,
+            "volume_step": confirmed.volume_step, "calc_mode": confirmed.trade_calc_mode,
+            "stops_level": confirmed.trade_stops_level, "filling_mode": confirmed.filling_mode,
+            "execution_mode": confirmed.trade_exemode, "order_mode": confirmed.order_mode,
+        }
+        if any(not math.isfinite(value) for value in properties.values()):
+            raise RuntimeError("NONFINITE_SYMBOL_PROPERTIES")
+        if any(properties[key] <= 0 for key in ("point", "tick_size", "contract_size", "volume_min", "volume_max", "volume_step")):
+            raise RuntimeError("INVALID_SYMBOL_PROPERTIES")
         write_json(args.reports / "symbol-resolution.json", {
-            "schema": 1, "canonical": "EURUSD", "symbol": chosen.name,
+            "schema": 1, "canonical": args.canonical, "symbol": chosen.name,
             "server": args.server, "common_path": terminal.commondata_path,
-            "data_path": terminal.data_path,
+            "data_path": terminal.data_path, "properties": properties,
+            "identity": {
+                "currency_base": confirmed.currency_base,
+                "currency_profit": confirmed.currency_profit,
+                "custom": confirmed.custom, "trade_mode": confirmed.trade_mode,
+            },
         })
-        print(f"SYMBOL RESOLUTION PASS canonical=EURUSD actual={chosen.name}", flush=True)
+        print(f"SYMBOL RESOLUTION PASS canonical={args.canonical} actual={chosen.name}", flush=True)
     finally:
         mt5.shutdown()
 

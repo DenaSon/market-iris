@@ -1,4 +1,4 @@
-param([ValidateSet('connection','backtest','walkforward')][string]$Mode='connection')
+param([ValidateSet('connection','backtest','walkforward','comparison')][string]$Mode='connection')
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -78,6 +78,26 @@ try {
     $demo=Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'demo-account.psd1')
     $discoveryPython=if($Mode -ne 'connection'){Join-Path $env:RUNNER_TEMP 'marketiris-discovery/Scripts/python.exe'}else{''}
     if($discoveryPython -and -not (Test-Path -LiteralPath $discoveryPython)){throw 'SYMBOL_DISCOVERY_ENVIRONMENT_MISSING'}
+    if($Mode -eq 'comparison'){
+        $comparison=Join-Path $PSScriptRoot 'symbol_comparison.py'
+        foreach($canonical in @('EURUSD','XAUUSD')){
+            $discoveryReports=Join-Path $reports "symbols/$canonical"
+            New-Item -ItemType Directory -Force -Path $discoveryReports | Out-Null
+            $probe=& (Join-Path $PSScriptRoot 'broker-session.ps1') -Portable $portable -Reports $discoveryReports -Demo $demo -DiscoveryPython $discoveryPython -Canonical $canonical
+            & $discoveryPython -B $comparison prepare --reports $reports --canonical $canonical --commit $env:GITHUB_SHA
+            if($LASTEXITCODE -ne 0){throw "Symbol comparison specification failed: $canonical"}
+            foreach($file in (Get-ChildItem -LiteralPath (Join-Path $reports "specs/$canonical") -Filter '*.json' -File | Sort-Object Name)){
+                $spec=Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+                & (Join-Path $PSScriptRoot 'backtest-mql5.ps1') -Portable $portable -Reports $reports -CompilerVersion $compilerVersion -CommonRoot $probe.common_path -DataRoot $probe.data_path -Demo $demo -Symbol $probe.symbol -Canonical $canonical -Window $spec.windows[0].id -TickModel $spec.tick_model -ComparisonSpec $file.FullName
+            }
+        }
+        & $discoveryPython -B $comparison report --reports $reports --commit $env:GITHUB_SHA
+        if($LASTEXITCODE -ne 0){throw 'Symbol comparison evidence failed; inspect retained artifacts'}
+        if($env:GITHUB_STEP_SUMMARY){
+            Get-Content -LiteralPath (Join-Path $reports 'comparison.md') | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+        }
+        return
+    }
     $probe=& (Join-Path $PSScriptRoot 'broker-session.ps1') -Portable $portable -Reports $reports -Demo $demo -DiscoveryPython $discoveryPython
     if($Mode -eq 'backtest'){
         $planPath=Join-Path $PSScriptRoot 'evaluation-plan.json'
