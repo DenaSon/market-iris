@@ -125,6 +125,12 @@ def freeze(root, plan, instrument, commit):
     for name in ("selection-lock.json", "evaluation-specs", "coverage-specs"):
         if (root / name).exists():
             raise ValueError("Gold selection already exists")
+    # Reject even partial evaluation directories before the lock, not just completed summaries.
+    eval_windows = [f["forward"] for f in plan["folds"]] + [plan["final"], COVERAGE]
+    for model in ("generated", "real"):
+        for window in eval_windows:
+            if (root / "runs" / CANONICAL / model / window["id"]).exists():
+                raise ValueError("Unexpected or premature evaluation evidence")
     allowed = {run_dir(root, s) / "summary.json" for s in training_specs(plan, instrument)}
     if set((root / "runs").rglob("summary.json")) != allowed:
         raise ValueError("Unexpected or premature evaluation evidence")
