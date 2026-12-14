@@ -103,8 +103,8 @@ ShutdownTerminal=1
     Copy-Item -LiteralPath $marker -Destination $reports
     $result = (Get-Content -LiteralPath $marker -Raw).Trim()
     Write-Host $result
-    if ($result -ne 'SUMMARY total=76 failed=0') { throw "Native test failed or incomplete: $result" }
-    Write-Host 'VERIFY PASS: both compilations and 76 native assertions.'
+    if ($result -ne 'SUMMARY total=81 failed=0') { throw "Native test failed or incomplete: $result" }
+    Write-Host 'VERIFY PASS: both compilations and 81 native assertions.'
 } finally {
     if ($null -ne $terminal -and -not $terminal.HasExited) {
         Stop-Process -Id $terminal.Id -Force -ErrorAction SilentlyContinue
