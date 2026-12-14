@@ -31,6 +31,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Discovery dependency installation failed' }
           & $python -B -m unittest discover -s scripts/ci -p 'test_data_audit.py' -v
           if ($LASTEXITCODE -ne 0) { throw 'Data audit fixtures failed' }
+          & $python -B -m unittest discover -s scripts/ci -p 'test_prospective.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Prospective collector fixtures failed' }
       - name: Inspect broker tick and M1 coverage without trading
         shell: pwsh
         env:
