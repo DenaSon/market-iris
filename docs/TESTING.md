@@ -13,9 +13,15 @@ Record code commit, strategy/config version, broker, symbol, timeframe, date ran
 
 Report net P/L after costs, trade count, win rate, profit factor, expectancy, maximum equity drawdown and, where meaningful, risk-adjusted return. Report sample size and limitations; high win rate alone is not evidence of a good system. Thresholds must be agreed before judging results.
 
+## Phase 02 acceptance and experiment discipline
+
+See [MVP-02](MVP-02.md) for the agreed numerical targets and operational evidence. Freeze hypotheses, candidate sets, chronological partitions, costs and scoring rules before evaluation. Compare each addition to the same baseline on matching history and risk settings; keep improvements only when supported by meaningful independent evidence. Do not optimize the final holdout repeatedly; changed protocols require a fresh final interval.
+
+Technical CI validates evidence, completeness and invariants. A negative return is valid research data, not a technical failure. The separate Phase 02 acceptance decision must verify net profitability, drawdown, risk-adjusted return, sample sufficiency, history quality and forward-demo performance before starting Laravel or later platform phases. Unknown or synthetic fallback ticks must not count as verified real history. No extrapolation from generated-tick tests to live execution.
+
 ## AI evaluation (future)
 
-Record the exact historical input available at decision time and the structured response, model ID, prompt/config version, latency and cost. MetaTrader WebRequest is not available in Strategy Tester, so use deterministic replay fixtures rather than live API calls during tests. Historical LLM analysis can leak future knowledge even when the prompt contains historical data; use prospective shadow-mode testing to assess actual benefit. Compare the same baseline with and without AI; never treat an uncalibrated AI score as a win probability.
+AI evaluation is deferred until the non-AI baseline is validated and Phase 02 accepted. Record the exact historical input available at decision time and the structured response, model ID, prompt/config version, latency and cost. MetaTrader WebRequest is not available in Strategy Tester, so use deterministic replay fixtures rather than live API calls during tests. Historical LLM analysis can leak future knowledge even when the prompt contains historical data; use prospective shadow-mode testing to assess actual benefit. Compare the same baseline with and without AI; never treat an uncalibrated AI score as a win probability.
 
 ## CI
 
