@@ -164,10 +164,10 @@ void MI_ContextRecord(const SMarketIrisConfig &config,const SMarketIrisSignal &s
    else if(signal.action==MI_SIGNAL_SELL) mi_context_sell++;
    else mi_context_none++;
    if(mi_context_file==INVALID_HANDLE || mi_context_status=="PENDING"){mi_context_valid=false;return;}
-   SMIContextFeatures local,h1,h4;
-   ZeroMemory(local);ZeroMemory(h1);ZeroMemory(h4);
-   const bool local_ready=config.timeframe==PERIOD_M15 && MI_ContextFeatures(rates,local) &&
-                          local.bar==signal.bar_time && MI_ContextClosed(local.bar,900,mi_context_asof);
+   SMIContextFeatures m15,h1,h4;
+   ZeroMemory(m15);ZeroMemory(h1);ZeroMemory(h4);
+   const bool local_ready=config.timeframe==PERIOD_M15 && MI_ContextFeatures(rates,m15) &&
+                          m15.bar==signal.bar_time && MI_ContextClosed(m15.bar,900,mi_context_asof);
    // Higher-TF reads occur AFTER the existing execution path. No feature
    // influences strategy, quote guards, OrderCheck or OrderSend.
    const bool h1_ready=MI_ContextHigher(config.symbol,PERIOD_H1,mi_context_asof,h1);
@@ -177,7 +177,7 @@ void MI_ContextRecord(const SMarketIrisConfig &config,const SMarketIrisSignal &s
        StringFormat("%I64u",mi_context_deal)+";"+(mi_context_quote?"READY":"UNAVAILABLE")+";"+
        (mi_context_quote?MI_ContextNum(mi_context_bid):"")+";"+(mi_context_quote?MI_ContextNum(mi_context_ask):"")+";"+
        MI_ContextNum(signal.fast_ema)+";"+MI_ContextNum(signal.slow_ema)+";"+MI_ContextNum(signal.atr)+";"+
-       MI_ContextPack(local_ready,local)+";"+MI_ContextPack(h1_ready,h1)+";"+MI_ContextPack(h4_ready,h4);
+       MI_ContextPack(local_ready,m15)+";"+MI_ContextPack(h1_ready,h1)+";"+MI_ContextPack(h4_ready,h4);
    if(FileWriteString(mi_context_file,row+"\r\n")!=(uint)(StringLen(row)+2)) mi_context_valid=false;
 }
 
