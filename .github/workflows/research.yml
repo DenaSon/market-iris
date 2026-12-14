@@ -69,7 +69,7 @@ jobs:
 
   walkforward:
     name: walkforward
-    needs: [broker, backtest]
+    needs: broker
     runs-on: windows-2022
     timeout-minutes: 180
     steps:

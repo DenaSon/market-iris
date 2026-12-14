@@ -2,23 +2,10 @@ name: MarketIris symbol comparison
 
 # This exploratory experiment is separate from the mandatory existing research matrix.
 on:
-  pull_request:
-    branches: [master]
-    paths:
-      - '.github/workflows/symbol-comparison.yml'
-      - 'scripts/ci/symbol_comparison.py'
-      - 'scripts/ci/test_symbol_comparison.py'
-      - 'scripts/ci/comparison-history-retry.ps1'
-      - 'scripts/ci/test-comparison-history-retry.ps1'
-      - 'scripts/ci/backtest-mql5.ps1'
-      - 'scripts/ci/verify-broker.ps1'
-      - 'scripts/ci/broker-session.ps1'
-      - 'scripts/ci/discover_symbols.py'
-      - 'scripts/ci/symbol_resolver.py'
-      - 'scripts/ci/demo-account.psd1'
-      - 'scripts/ci/cost_audit.py'
-      - 'scripts/ci/evaluation_report.py'
-      - 'scripts/ci/requirements-symbol-discovery.txt'
+  workflow_call:
+    secrets:
+      MT5_PASSWORD:
+        required: true
   workflow_dispatch:
 
 permissions:
