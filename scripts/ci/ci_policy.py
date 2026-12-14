@@ -9,13 +9,13 @@ from pathlib import Path, PurePosixPath
 
 DOC_ROOT = {"README.md", "SECURITY.md"}
 SHA = re.compile(r"[0-9a-f]{40}\Z")
-EXPERIMENTS = ("gold", "adx", "comparison", "regime", "breakout")
+EXPERIMENTS = ("gold", "adx", "comparison", "regime", "breakout", "pullback")
 JOBS = ("classify", "docs", "offline", "verify", "research", *EXPERIMENTS)
 PYTHON_TESTS = {
     "scripts/ci/test_"+name+".py" for name in (
         "adx_research", "ci_policy", "cost_audit", "docs_check", "evaluation_report",
         "gold_research", "loss_analysis", "signal_context", "symbol_comparison",
-        "symbol_resolver", "walkforward", "regime_research", "breakout_research")
+        "symbol_resolver", "walkforward", "regime_research", "breakout_research", "pullback_research")
 }
 VERIFY_ONLY = {
     "mql5/Tests/MarketIrisConfigTests.mq5",
@@ -31,27 +31,29 @@ DOC_CHECK = {"scripts/ci/docs_check.py", ".github/workflows/docs.yml"}
 TARGETED = {
     "scripts/ci/adx_research.py": {"adx", "regime"},
     ".github/workflows/adx-research.yml": {"adx"},
-    "scripts/ci/gold_research.py": {"gold", "adx", "regime", "breakout"},
+    "scripts/ci/gold_research.py": {"gold", "adx", "regime", "breakout", "pullback"},
     "scripts/ci/loss_analysis.py": {"gold", "adx", "regime", "breakout"},
-    "scripts/ci/signal_context.py": {"gold", "adx", "regime", "breakout"},
+    "scripts/ci/signal_context.py": {"gold", "adx", "regime", "breakout", "pullback"},
     ".github/workflows/gold-research.yml": {"gold"},
     "scripts/ci/symbol_comparison.py": set(EXPERIMENTS),
     ".github/workflows/symbol-comparison.yml": {"comparison"},
     "scripts/ci/regime_research.py": {"regime"},
     "scripts/ci/breakout_research.py": {"breakout"},
     ".github/workflows/breakout-research.yml": {"breakout"},
+    "scripts/ci/pullback_research.py": {"pullback"},
+    ".github/workflows/pullback-research.yml": {"pullback"},
     ".github/workflows/regime-research.yml": {"regime"},
 }
 STANDARD = {
     "scripts/ci/evaluation-plan.json": set(),
     "scripts/ci/walkforward-plan.json": {"gold", "adx"},
-    "scripts/ci/walkforward.py": {"gold", "adx", "regime", "breakout"},
+    "scripts/ci/walkforward.py": {"gold", "adx", "regime", "breakout", "pullback"},
 }
 REUSE_CONTROL = {
     ".github/workflows/verify.yml", ".github/workflows/research.yml",
     "scripts/ci/ci_policy.py",
     *[f".github/workflows/{name}.yml" for name in
-      ("gold-research", "adx-research", "symbol-comparison", "regime-research", "breakout-research", "docs")],
+      ("gold-research", "adx-research", "symbol-comparison", "regime-research", "breakout-research", "pullback-research", "docs")],
 }
 
 
