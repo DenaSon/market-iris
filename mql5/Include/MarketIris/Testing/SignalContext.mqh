@@ -166,7 +166,7 @@ void MI_ContextOutcome(const string status,const string reason,const ulong deal=
 bool MI_AdxStrengthPass(const bool ready,const double adx)
 {
    return ready && MathIsValidNumber(adx) && adx>=0 && adx<=100.00000001 &&
-          NormalizeDouble(adx,10)>=25.0;
+          StringToDouble(MI_ContextNum(adx))>=25.0;
 }
 
 bool MI_ContextAllowsEntry(const SMarketIrisSignal &signal,const bool execution)
