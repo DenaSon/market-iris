@@ -1,4 +1,4 @@
-param([ValidateSet('connection','backtest','walkforward','comparison','goldresearch','adxresearch','regimeresearch','breakoutresearch','pullbackresearch')][string]$Mode='connection')
+param([ValidateSet('connection','backtest','walkforward','comparison','goldresearch','adxresearch','regimeresearch','breakoutresearch','pullbackresearch','dataaudit')][string]$Mode='connection')
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -65,7 +65,7 @@ try {
     $compilerVersion = (Get-Item $editor).VersionInfo.FileVersion
     Write-Host "MetaEditor version: $compilerVersion"
 
-    if($Mode -ne 'connection'){
+    if($Mode -notin @('connection','dataaudit')){
         $mql = Join-Path $portable 'MQL5'
         foreach($subdir in @('Include','Experts','Files')){
             New-Item -ItemType Directory -Force -Path (Join-Path $mql $subdir) | Out-Null
@@ -78,6 +78,15 @@ try {
     $demo=Import-PowerShellDataFile -LiteralPath (Join-Path $PSScriptRoot 'demo-account.psd1')
     $discoveryPython=if($Mode -ne 'connection'){Join-Path $env:RUNNER_TEMP 'marketiris-discovery/Scripts/python.exe'}else{''}
     if($discoveryPython -and -not (Test-Path -LiteralPath $discoveryPython)){throw 'SYMBOL_DISCOVERY_ENVIRONMENT_MISSING'}
+    if($Mode -eq 'dataaudit'){
+        $symbolReports=Join-Path $reports 'symbols/XAUUSD'
+        New-Item -ItemType Directory -Force -Path $symbolReports | Out-Null
+        $probe=& (Join-Path $PSScriptRoot 'broker-session.ps1') -Portable $portable -Reports $symbolReports -Demo $demo -DiscoveryPython $discoveryPython -Canonical XAUUSD -HistoryAudit
+        if($env:GITHUB_STEP_SUMMARY){
+            Get-Content -LiteralPath (Join-Path $symbolReports 'data-audit.md') | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+        }
+        return
+    }
     if($Mode -eq 'adxresearch'){
         $research=Join-Path $PSScriptRoot 'adx_research.py'
         $symbolReports=Join-Path $reports 'symbols/XAUUSD'

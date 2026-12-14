@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$Reports,
     [Parameter(Mandatory)][hashtable]$Demo,
     [string]$DiscoveryPython,
-    [ValidateSet('EURUSD','XAUUSD')][string]$Canonical='EURUSD'
+    [ValidateSet('EURUSD','XAUUSD')][string]$Canonical='EURUSD',
+    [switch]$HistoryAudit
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -99,7 +100,21 @@ try{
            [IO.Path]::GetFullPath($resolved.data_path) -ne [IO.Path]::GetFullPath($Portable)){
             throw 'Invalid symbol resolution evidence'
         }
-    }
+        if($HistoryAudit){
+            if($Canonical -ne 'XAUUSD'){throw 'History audit requires resolved gold instrument'}
+            $auditScript=Join-Path $PSScriptRoot 'data_audit.py'
+            $auditArgs=@('-B',('"{0}"' -f $auditScript),'--terminal',('"{0}"' -f (Join-Path $Portable 'terminal64.exe')),
+                '--login',$Demo.Login,'--server',$Demo.Server,'--reports',('"{0}"' -f $Reports),'--commit',$env:GITHUB_SHA)
+            $auditProcess=Start-Process -FilePath $DiscoveryPython -ArgumentList $auditArgs -PassThru -NoNewWindow
+            if(-not $auditProcess.WaitForExit(3600000)){
+                Stop-Process -Id $auditProcess.Id -Force -ErrorAction SilentlyContinue
+                throw 'HISTORY_AUDIT_TIMEOUT'
+            }
+            if($auditProcess.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $Reports 'data-audit.json'))){
+                throw 'HISTORY_AUDIT_FAILED: see retained evidence'
+            }
+        }
+    }elseif($HistoryAudit){throw 'History audit requires discovery adapter'}
 }finally{
     try{
         if($null -ne $process -and -not $process.HasExited){
