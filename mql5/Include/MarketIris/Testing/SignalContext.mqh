@@ -85,6 +85,8 @@ bool MI_ContextHigher(const string symbol,const ENUM_TIMEFRAMES tf,const datetim
 }
 
 bool mi_context_enabled=false,mi_context_valid=true,mi_context_quote=false;
+bool mi_context_adx_filter=false,mi_context_h1_ready=false;
+SMIContextFeatures mi_context_h1;
 int mi_context_file=INVALID_HANDLE;
 long mi_context_rows=0,mi_context_buy=0,mi_context_sell=0,mi_context_none=0,mi_context_pending=0;
 datetime mi_context_asof=0;
@@ -113,12 +115,14 @@ void MI_ContextClose()
 {
    if(mi_context_file!=INVALID_HANDLE){FileClose(mi_context_file);mi_context_file=INVALID_HANDLE;}
    mi_context_enabled=false;
+   mi_context_adx_filter=false;
 }
 
-void MI_ContextStart(const string id,const bool requested)
+void MI_ContextStart(const string id,const bool requested,const bool adx_filter=false)
 {
    MI_ContextClose();
    mi_context_enabled=requested && MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_OPTIMIZATION) && id!="";
+   mi_context_adx_filter=mi_context_enabled && adx_filter;
    mi_context_valid=true;
    mi_context_id=id;
    mi_context_rows=0;mi_context_buy=0;mi_context_sell=0;mi_context_none=0;mi_context_pending=0;
@@ -146,6 +150,8 @@ void MI_ContextBegin(const SMarketIrisConfig &config,const SMarketIrisSignal &si
                     MathIsValidNumber(quote.bid) && MathIsValidNumber(quote.ask) && quote.bid>0 && quote.ask>=quote.bid;
    mi_context_bid=(mi_context_quote?quote.bid:0);
    mi_context_ask=(mi_context_quote?quote.ask:0);
+   ZeroMemory(mi_context_h1);
+   mi_context_h1_ready=MI_ContextHigher(config.symbol,PERIOD_H1,mi_context_asof,mi_context_h1);
 }
 void MI_ContextOutcome(const string status,const string reason,const ulong deal=0)
 {
@@ -156,6 +162,21 @@ void MI_ContextOutcome(const string status,const string reason,const ulong deal=
    mi_context_deal=deal;
 }
 
+// Match the ten-decimal research serialization at the threshold.
+bool MI_AdxStrengthPass(const bool ready,const double adx)
+{
+   return ready && MathIsValidNumber(adx) && adx>=0 && adx<=100.00000001 &&
+          StringToDouble(MI_ContextNum(adx))>=25.0;
+}
+
+bool MI_ContextAllowsEntry(const SMarketIrisSignal &signal,const bool execution)
+{
+   if(!mi_context_adx_filter || !execution || signal.action==MI_SIGNAL_NONE) return true;
+   if(MI_AdxStrengthPass(mi_context_h1_ready,mi_context_h1.adx)) return true;
+   MI_ContextOutcome("BLOCKED",(mi_context_h1_ready?"ADX_BELOW_THRESHOLD":"ADX_DATA_UNAVAILABLE"));
+   return false;
+}
+
 void MI_ContextRecord(const SMarketIrisConfig &config,const SMarketIrisSignal &signal,const MqlRates &rates[])
 {
    if(!mi_context_enabled) return;
@@ -164,20 +185,18 @@ void MI_ContextRecord(const SMarketIrisConfig &config,const SMarketIrisSignal &s
    else if(signal.action==MI_SIGNAL_SELL) mi_context_sell++;
    else mi_context_none++;
    if(mi_context_file==INVALID_HANDLE || mi_context_status=="PENDING"){mi_context_valid=false;return;}
-   SMIContextFeatures m15,h1,h4;
-   ZeroMemory(m15);ZeroMemory(h1);ZeroMemory(h4);
+   SMIContextFeatures m15,h4;
+   ZeroMemory(m15);ZeroMemory(h4);
    const bool local_ready=config.timeframe==PERIOD_M15 && MI_ContextFeatures(rates,m15) &&
                           m15.bar==signal.bar_time && MI_ContextClosed(m15.bar,900,mi_context_asof);
-   // Higher-TF reads occur AFTER the existing execution path. No feature
-   // influences strategy, quote guards, OrderCheck or OrderSend.
-   const bool h1_ready=MI_ContextHigher(config.symbol,PERIOD_H1,mi_context_asof,h1);
+   // H1 is the exact decision-time snapshot; H4 remains observational.
    const bool h4_ready=MI_ContextHigher(config.symbol,PERIOD_H4,mi_context_asof,h4);
    const string row=mi_context_id+";"+IntegerToString((long)signal.bar_time)+";"+IntegerToString((long)mi_context_asof)+";"+
        signal.id+";"+MI_ActionName(signal.action)+";"+signal.reason+";"+mi_context_status+";"+mi_context_reason+";"+
        StringFormat("%I64u",mi_context_deal)+";"+(mi_context_quote?"READY":"UNAVAILABLE")+";"+
        (mi_context_quote?MI_ContextNum(mi_context_bid):"")+";"+(mi_context_quote?MI_ContextNum(mi_context_ask):"")+";"+
        MI_ContextNum(signal.fast_ema)+";"+MI_ContextNum(signal.slow_ema)+";"+MI_ContextNum(signal.atr)+";"+
-       MI_ContextPack(local_ready,m15)+";"+MI_ContextPack(h1_ready,h1)+";"+MI_ContextPack(h4_ready,h4);
+       MI_ContextPack(local_ready,m15)+";"+MI_ContextPack(mi_context_h1_ready,mi_context_h1)+";"+MI_ContextPack(h4_ready,h4);
    if(FileWriteString(mi_context_file,row+"\r\n")!=(uint)(StringLen(row)+2)) mi_context_valid=false;
 }
 
