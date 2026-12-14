@@ -24,7 +24,9 @@ $cases=@(
     @{name='service-unavailable-resets';lines=@($ok+(Record "'$login': authorization on $server failed (Service is not available)"));expected=$false},
     @{name='named-connection-lost-resets';lines=@($ok+(Record "'$login': connection to $server lost"));expected=$false},
     @{name='lost-connection-no-reauth';lines=@($ok+(Record "'$login': connection to $server lost")+$sync+$investor);expected=$false},
-    @{name='service-recovery-fresh-evidence';lines=@((Record "'$login': authorization on $server failed (Service is not available)")+$ok);expected=$true},
+    # Wrap the first record in an array before concatenating: a scalar
+    # string on the left of + would coerce the other journal rows to text.
+    @{name='service-recovery-fresh-evidence';lines=(@((Record "'$login': authorization on $server failed (Service is not available)"))+$ok);expected=$true},
     @{name='reconnect-fresh-evidence';lines=@($ok+(Record "'$login': connection to $server lost")+$ok);expected=$true}
 )
 foreach($case in $cases){
