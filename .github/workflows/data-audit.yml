@@ -1,0 +1,46 @@
+name: MarketIris historical data audit
+on:
+  workflow_call:
+    secrets:
+      MT5_PASSWORD:
+        required: true
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: data-audit-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  audit:
+    name: audit
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - name: Checkout tested revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare read-only MT5 adapter
+        shell: pwsh
+        run: |
+          py -3.12 -m venv (Join-Path $env:RUNNER_TEMP 'marketiris-discovery')
+          if ($LASTEXITCODE -ne 0) { throw 'Discovery venv creation failed' }
+          $python = Join-Path $env:RUNNER_TEMP 'marketiris-discovery/Scripts/python.exe'
+          & $python -m pip install --disable-pip-version-check --only-binary=:all: -r scripts/ci/requirements-symbol-discovery.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Discovery dependency installation failed' }
+          & $python -B -m unittest discover -s scripts/ci -p 'test_data_audit.py' -v
+          if ($LASTEXITCODE -ne 0) { throw 'Data audit fixtures failed' }
+      - name: Inspect broker tick and M1 coverage without trading
+        shell: pwsh
+        env:
+          MT5_INVESTOR_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+        run: ./scripts/ci/verify-broker.ps1 -Mode dataaudit
+      - name: Retain coverage metadata only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mql5-data-audit
+          path: ci-artifacts/dataaudit/
+          if-no-files-found: warn
+          retention-days: 30

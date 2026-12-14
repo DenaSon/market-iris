@@ -82,11 +82,11 @@ class RoutingTests(unittest.TestCase):
 class SelectiveTests(unittest.TestCase):
     def test_offline_reporting_and_tests(self):
         for path in ("scripts/ci/test_loss_analysis.py","scripts/ci/test_signal_context.py","scripts/ci/test_adx_research.py"):
-            self.assertEqual(route([path]),dict(mode="offline",docs=False,gold=False,adx=False,comparison=False,regime=False,breakout=False,pullback=False))
+            self.assertEqual(route([path]),dict(mode="offline",docs=False,gold=False,adx=False,comparison=False,regime=False,breakout=False,pullback=False,data_audit=False))
 
     def test_shared_validators(self):
         for path in ("scripts/ci/loss_analysis.py","scripts/ci/signal_context.py"):
-            self.assertEqual(route([path]),dict(mode="offline",docs=False,gold=True,adx=True,comparison=False,regime=True,breakout=True,pullback=path.endswith("signal_context.py")))
+            self.assertEqual(route([path]),dict(mode="offline",docs=False,gold=True,adx=True,comparison=False,regime=True,breakout=True,pullback=path.endswith("signal_context.py"),data_audit=False))
 
     def test_docs_checker(self):
         self.assertEqual(classify(["scripts/ci/docs_check.py"]),("offline",True))
@@ -95,34 +95,38 @@ class SelectiveTests(unittest.TestCase):
         self.assertEqual(classify(["mql5/Include/MarketIris/Logging/Logger.mqh"]),("verify",False))
 
     def test_adx_only(self):
-        self.assertEqual(route(["scripts/ci/adx_research.py"]),dict(mode="offline",docs=False,gold=False,adx=True,comparison=False,regime=True,breakout=False,pullback=False))
-        self.assertEqual(route([".github/workflows/adx-research.yml"]),dict(mode="offline",docs=False,gold=False,adx=True,comparison=False,regime=False,breakout=False,pullback=False))
+        self.assertEqual(route(["scripts/ci/adx_research.py"]),dict(mode="offline",docs=False,gold=False,adx=True,comparison=False,regime=True,breakout=False,pullback=False,data_audit=False))
+        self.assertEqual(route([".github/workflows/adx-research.yml"]),dict(mode="offline",docs=False,gold=False,adx=True,comparison=False,regime=False,breakout=False,pullback=False,data_audit=False))
 
     def test_gold_dependency(self):
-        self.assertEqual(route(["scripts/ci/gold_research.py"]),dict(mode="offline",docs=False,gold=True,adx=True,comparison=False,regime=True,breakout=True,pullback=True))
+        self.assertEqual(route(["scripts/ci/gold_research.py"]),dict(mode="offline",docs=False,gold=True,adx=True,comparison=False,regime=True,breakout=True,pullback=True,data_audit=False))
 
     def test_regime_only(self):
         self.assertEqual(route(["scripts/ci/regime_research.py",".github/workflows/regime-research.yml"]),
-                         dict(mode="offline",docs=False,gold=False,adx=False,comparison=False,regime=True,breakout=False,pullback=False))
+                         dict(mode="offline",docs=False,gold=False,adx=False,comparison=False,regime=True,breakout=False,pullback=False,data_audit=False))
 
     def test_breakout_only(self):
-        self.assertEqual(route(["scripts/ci/breakout_research.py",".github/workflows/breakout-research.yml"]),dict(mode="offline",docs=False,gold=False,adx=False,comparison=False,regime=False,breakout=True,pullback=False))
+        self.assertEqual(route(["scripts/ci/breakout_research.py",".github/workflows/breakout-research.yml"]),dict(mode="offline",docs=False,gold=False,adx=False,comparison=False,regime=False,breakout=True,pullback=False,data_audit=False))
 
     def test_pullback_only(self):
         self.assertEqual(route(["scripts/ci/pullback_research.py",".github/workflows/pullback-research.yml"]),
-                         dict(mode="offline",docs=False,gold=False,adx=False,comparison=False,regime=False,breakout=False,pullback=True))
+                         dict(mode="offline",docs=False,gold=False,adx=False,comparison=False,regime=False,breakout=False,pullback=True,data_audit=False))
+
+    def test_data_audit_only(self):
+        self.assertEqual(route(["scripts/ci/data_audit.py",".github/workflows/data-audit.yml"]),
+                         dict(mode="offline",docs=False,gold=False,adx=False,comparison=False,regime=False,breakout=False,pullback=False,data_audit=True))
 
     def test_shared_runner_and_risk(self):
         for p in ("scripts/ci/backtest-mql5.ps1","mql5/Include/MarketIris/Execution/DemoExecution.mqh",
                   "scripts/ci/cost_audit.py","scripts/ci/ci_policy.py"):
-            self.assertEqual(route([p]),dict(mode="full",docs=True,gold=True,adx=True,comparison=True,regime=True,breakout=True,pullback=True))
+            self.assertEqual(route([p]),dict(mode="full",docs=True,gold=True,adx=True,comparison=True,regime=True,breakout=True,pullback=True,data_audit=True))
 
     def test_plan_specific(self):
-        self.assertEqual(route(["scripts/ci/evaluation-plan.json"]),dict(mode="full",docs=True,gold=False,adx=False,comparison=False,regime=False,breakout=False,pullback=False))
+        self.assertEqual(route(["scripts/ci/evaluation-plan.json"]),dict(mode="full",docs=True,gold=False,adx=False,comparison=False,regime=False,breakout=False,pullback=False,data_audit=False))
 
     def test_union(self):
         self.assertEqual(route(["scripts/ci/adx_research.py","scripts/ci/test-broker-journal.ps1","docs/CI.md"]),
-                         dict(mode="verify",docs=True,gold=False,adx=True,comparison=False,regime=True,breakout=False,pullback=False))
+                         dict(mode="verify",docs=True,gold=False,adx=True,comparison=False,regime=True,breakout=False,pullback=False,data_audit=False))
 
 
 class GateTests(unittest.TestCase):
@@ -136,7 +140,7 @@ class GateTests(unittest.TestCase):
 
     def test_routes(self):
         for paths in (["docs/CI.md"],["scripts/ci/loss_analysis.py"],["mql5/Tests/MarketIrisConfigTests.mq5"],
-                      ["scripts/ci/adx_research.py"],["scripts/ci/regime_research.py"],["scripts/ci/pullback_research.py"],["scripts/ci/evaluation-plan.json"],None):
+                      ["scripts/ci/adx_research.py"],["scripts/ci/regime_research.py"],["scripts/ci/pullback_research.py"],["scripts/ci/data_audit.py"],["scripts/ci/evaluation-plan.json"],None):
             self.check(route(paths))
 
     def test_invalid_route(self):
@@ -146,7 +150,7 @@ class GateTests(unittest.TestCase):
         self.assertTrue(gate_errors({**selected,"adx":"true"},expected_jobs(selected)))
 
     def test_reuse_gate(self):
-        selected=dict(mode="reuse",docs=False,gold=False,adx=False,comparison=False,regime=False,breakout=False,pullback=False)
+        selected=dict(mode="reuse",docs=False,gold=False,adx=False,comparison=False,regime=False,breakout=False,pullback=False,data_audit=False)
         actual=expected_jobs(selected)
         self.assertEqual(gate_errors(selected,actual,"123"),[])
         self.assertTrue(gate_errors(selected,actual))

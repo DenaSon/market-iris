@@ -9,13 +9,13 @@ from pathlib import Path, PurePosixPath
 
 DOC_ROOT = {"README.md", "SECURITY.md"}
 SHA = re.compile(r"[0-9a-f]{40}\Z")
-EXPERIMENTS = ("gold", "adx", "comparison", "regime", "breakout", "pullback")
+EXPERIMENTS = ("gold", "adx", "comparison", "regime", "breakout", "pullback", "data_audit")
 JOBS = ("classify", "docs", "offline", "verify", "research", *EXPERIMENTS)
 PYTHON_TESTS = {
     "scripts/ci/test_"+name+".py" for name in (
         "adx_research", "ci_policy", "cost_audit", "docs_check", "evaluation_report",
         "gold_research", "loss_analysis", "signal_context", "symbol_comparison",
-        "symbol_resolver", "walkforward", "regime_research", "breakout_research", "pullback_research")
+        "symbol_resolver", "walkforward", "regime_research", "breakout_research", "pullback_research", "data_audit")
 }
 VERIFY_ONLY = {
     "mql5/Tests/MarketIrisConfigTests.mq5",
@@ -42,6 +42,8 @@ TARGETED = {
     ".github/workflows/breakout-research.yml": {"breakout"},
     "scripts/ci/pullback_research.py": {"pullback"},
     ".github/workflows/pullback-research.yml": {"pullback"},
+    "scripts/ci/data_audit.py": {"data_audit"},
+    ".github/workflows/data-audit.yml": {"data_audit"},
     ".github/workflows/regime-research.yml": {"regime"},
 }
 STANDARD = {
@@ -53,7 +55,7 @@ REUSE_CONTROL = {
     ".github/workflows/verify.yml", ".github/workflows/research.yml",
     "scripts/ci/ci_policy.py",
     *[f".github/workflows/{name}.yml" for name in
-      ("gold-research", "adx-research", "symbol-comparison", "regime-research", "breakout-research", "pullback-research", "docs")],
+      ("gold-research", "adx-research", "symbol-comparison", "regime-research", "breakout-research", "pullback-research", "data-audit", "docs")],
 }
 
 
