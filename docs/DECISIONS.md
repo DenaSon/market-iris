@@ -14,7 +14,6 @@
 | ADR-010 | Pending | Select production strategy, instrument, timeframe, broker, account mode and risk parameters. |
 | ADR-011 | Experimental | EMA crossover (9/21) plus simple ATR (14) is a configurable baseline for signal tests, not an approved profitable strategy. |
 | ADR-012 | Experimental | Opt-in demo/tester only; one flat dedicated account, FOK and attached SL/TP, persistent intent fail-closed on uncertainty. Risk defaults are test parameters and not approved production limits. |
-
 | ADR-013 | Agreed | 2026-12-14: Do not start MVP-03 or later platform development until Phase 02 operational and after-cost performance evidence is accepted. Technical green CI alone is insufficient. |
 | ADR-014 | Agreed | Keep MQL5, one EUR/USD research instrument, independent deterministic risk/execution, and small controlled experiments. No risk escalation to recover losses; do not retain complexity without measured benefit. |
 | ADR-015 | Agreed | Adopt MVP-02C–F sequence: locked walk-forward, operational demo smoke, incremental strategy improvement, and final independent real-tick/forward-demo validation. See [Phase 02 plan](MVP-02.md). |
