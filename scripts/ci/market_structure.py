@@ -71,15 +71,17 @@ def native_minutes(rates,ticks):
             for i,j in enumerate(first)]
 
 
-def complete_bars(minutes):
+def complete_bars(minutes, seconds=900):
+    if seconds not in (300,900):
+        raise ValueError("Unsupported chart interval")
     if any(b.t<=a.t for a,b in zip(minutes,minutes[1:])):
         raise ValueError("Nonchronological minute inventory")
     quotes={m.t:m for m in minutes}
     bars=[]
     partial=0
-    for start,group in groupby(minutes,key=lambda m:(m.t//900)*900):
+    for start,group in groupby(minutes,key=lambda m:(m.t//seconds)*seconds):
         rows=list(group)
-        if [m.t for m in rows]!=list(range(start,start+900,60)):
+        if [m.t for m in rows]!=list(range(start,start+seconds,60)):
             partial+=1
             continue
         bars.append(Bar(start,rows[0].open,max(m.high for m in rows),

@@ -264,5 +264,73 @@ class EntryPathTests(unittest.TestCase):
         self.assertFalse(result["actual_trades"])
 
 
+class TimeframeComparisonTests(unittest.TestCase):
+    def test_complete_m5_buckets_and_gap(self):
+        minutes=[s.Minute(i*60,100.,101.+i,99.,100.+i,i*60000,100.,100.1)
+                 for i in range(20) if i!=7]
+        bars,_,partial=s.complete_bars(minutes,300)
+        self.assertEqual([b.t for b in bars],[0,600,900])
+        self.assertEqual((bars[0].high,bars[0].close,partial),(105.,104.,1))
+        with self.assertRaises(ValueError):
+            s.complete_bars(minutes,1800)
+
+    def test_m5_signal_uses_only_closed_bars_and_rejects_gap(self):
+        bars=[s.Bar(i*300,100.,101.,99.,100.) for i in range(107)]
+        bars[104]=s.Bar(104*300,100.,103.,100.,102.)
+        bars[105]=s.Bar(105*300,102.,102.,101.,101.5)
+        bars[106]=s.Bar(106*300,101.5,103.,101.,102.)
+        f=ep.signal(bars,106,300)
+        self.assertEqual(f["pullback"],1)
+        self.assertEqual(f,ep.signal(bars+[s.Bar(107*300,1.,1.,1.,1.)],106,300))
+        self.assertIsNone(ep.signal(bars,106,900))
+        broken=bars[:90]+[s.Bar(b.t+300,b.open,b.high,b.low,b.close) for b in bars[90:]]
+        self.assertIsNone(ep.signal(broken,106,300))
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"),"native adapter dependency installed on Windows")
+    def test_fixed_clock_horizon_both_intervals(self):
+        import numpy as np
+        from unittest.mock import patch
+        instrument=dict(point=.01,tick_size=.01,digits=2,min_distance=0.)
+        for seconds in (300,900):
+            entry=107*seconds
+            endpoint=entry+7200
+            minutes=[s.Minute(t,100.,100.,100.,100.,t*1000,100.,100.1)
+                     for t in range(0,endpoint+seconds,60)]
+            times=np.array([m.quote_msc for m in minutes],dtype=np.int64)
+            bid=np.full(len(times),100.)
+            bid[times>=endpoint*1000]=101.
+            ask=bid+.1
+            def fixture(bars,i,interval):
+                self.assertEqual(interval,seconds)
+                return dict(pullback=1,ema=1,atr=1.) if i==106 else None
+            with patch.object(ep,"signal",side_effect=fixture):
+                out=ep.evaluate_month(minutes,(times,bid,ask),instrument,seconds)
+            rows=out["families"]["pullback"]["retained"]
+            self.assertEqual(len(rows),1)
+            self.assertEqual(rows[0]["outcome"],"TIMEOUT")
+            self.assertAlmostEqual(rows[0]["horizon_r"],.45)
+            self.assertAlmostEqual(rows[0]["spread_r"],.05)
+            with patch.object(ep,"signal",side_effect=fixture):
+                out=ep.evaluate_month([m for m in minutes if m.t!=entry+60],
+                                      (times,bid,ask),instrument,seconds)
+            self.assertEqual(out["families"]["pullback"]["path_available"],0)
+
+    def test_comparison_gate(self):
+        def row(n,mean,fraction=1.):
+            return dict(retained=n,mean_barrier_r=mean,path_fraction=fraction)
+        monthly={chart:{m:dict(families={"pullback":row(30,mean)})
+                        for m in s.MONTHS} for chart,mean in (("M5",.2),("M15",.1))}
+        pooled={chart:{"pullback":row(120,mean)} for chart,mean in (("M5",.2),("M15",.1))}
+        self.assertEqual(ep.comparison_decision(monthly,pooled,"pullback")["verdict"],"M5_RESEARCH_LEAD_ONLY")
+        monthly["M5"][s.MONTHS[0]]["families"]["pullback"]=row(30,-.01)
+        self.assertEqual(ep.comparison_decision(monthly,pooled,"pullback")["verdict"],"NO_M5_ADVANCE")
+        monthly["M5"][s.MONTHS[0]]["families"]["pullback"]=row(29,.2)
+        self.assertEqual(ep.comparison_decision(monthly,pooled,"pullback")["verdict"],"INCONCLUSIVE")
+        result=ep.timeframe_comparison(ep.Collector(.01,.01,2,0),
+                                      {"data_gates":{m:{"pass_gate":False} for m in s.MONTHS}})
+        self.assertEqual(result["status"],"DATA_INADEQUATE")
+        self.assertIsNone(result["pooled"])
+
+
 if __name__=="__main__":
     unittest.main()
