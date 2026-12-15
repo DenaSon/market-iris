@@ -10,6 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import market_structure as structure
+import entry_path as entry_path
 
 # Frozen calendar inventory, no outcome-based date selection. Half-open UTC API dates.
 PERIODS = (
@@ -304,6 +305,7 @@ def main():
         rows=[]
         warmups=[]
         structure_collector=structure.Collector()
+        path_collector=entry_path.Collector(point,float(info.trade_tick_size),int(info.digits),int(info.trade_stops_level))
         for name,start,end,_ in PERIODS:
             warmup=warmup_period(mt5,symbol,start,end)
             warmup["period"]=name
@@ -324,6 +326,7 @@ def main():
                 row["period"]=name
                 rows.append(row)
                 structure_collector.add_day(day,rates,ticks,row)
+                path_collector.add_day(day,ticks,row,structure_collector)
                 # Retain partial metadata even on later interruption. Never export raw prices.
                 write_json(args.reports/"data-audit-days.json",rows)
                 print(f"HISTORY DAY {name} {day.isoformat()} bars={row['bars']} ticks={row['ticks']} covered={row['covered_minutes']}",flush=True)
@@ -336,7 +339,10 @@ def main():
         structural=structure_collector.finalize(result["recent_months"])
         structural.update(source_commit=args.commit,server=args.server,symbol=symbol)
         write_json(args.reports/"market-structure.json",structural)
-        lines=["# MVP-02E-06A-02 — historical data audit","","Read-only native history; no strategy or price-return analysis.",
+        paths=path_collector.finalize(structure_collector,structural)
+        paths.update(source_commit=args.commit,server=args.server,symbol=symbol)
+        write_json(args.reports/"entry-path.json",paths)
+        lines=["# MVP-02E-06A-02 — historical data audit","","Read-only native history; aggregate research diagnostics only.",
                f"Verified terminal MaxBars: {actual_maxbars}.",
                f"Coverage verdict: **{result['verdict']}**.","",
                "| Period | M1 bars | Native ticks | Covered M1 % | Valid quotes % | Quality screen |",
@@ -353,8 +359,9 @@ def main():
         lines+=["","M1-backed coverage is not proof of complete tick history or native tester replay.",
                  "OHLC match is same-feed consistency only. Missing native minutes are not replaced.",
                  "Empty days, holiday/session ambiguity, API failures and independent holdout eligibility require review.",
-                 "2021 weeks are samples only. No raw price series, strategy signals or returns were exported."]
+                 "2021 weeks are samples only. No raw price series, individual strategy signals or event returns were exported."]
         lines+=structure.markdown(structural)
+        lines+=entry_path.markdown(paths)
         (args.reports/"data-audit.md").write_text("\n".join(lines)+"\n",encoding="utf-8")
         print(f"DATA AUDIT COMPLETE: {result['verdict']}",flush=True)
     finally:
