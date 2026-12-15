@@ -9,6 +9,7 @@ import data_audit as a
 import market_structure as s
 import entry_path as ep
 import tight_channel as tc
+import channel_direction as cd
 
 
 def row(day,bars=100,ticks=200,covered=100,valid=200,**changes):
@@ -440,6 +441,74 @@ class TightChannelHorizonTests(unittest.TestCase):
         self.assertEqual(report["horizons"]["120"]["pooled"],original["pooled"])
         gates["data_gates"][s.MONTHS[0]]["pass_gate"]=False
         self.assertIsNone(tc.horizon_report(source,gates,original)["horizons"])
+
+
+class ChannelDirectionTests(unittest.TestCase):
+    def test_quote_side_and_double_spread(self):
+        up=[s.Bar(0,100.,101.,99.,100.),s.Bar(300,100.,103.,100.,102.)]
+        down=[up[1],up[0]]
+        a=SimpleNamespace(bid=100.,ask=100.25)
+        z=SimpleNamespace(bid=102.,ask=102.5)
+        v=cd.response(up,a,z)
+        self.assertAlmostEqual(v["raw"],.5)
+        self.assertAlmostEqual(v["continuation"],.4375)
+        self.assertAlmostEqual(v["reversal"],-.625)
+        self.assertAlmostEqual(v["continuation_stress"],.375)
+        self.assertAlmostEqual(v["reversal_stress"],-.75)
+        w=cd.response(down,a,z)
+        self.assertEqual(w["continuation"],v["reversal"])
+        self.assertEqual(w["reversal"],v["continuation"])
+        self.assertIsNone(cd.response([up[0]]*12,a,z))
+
+    def test_inventory_parity_and_gap(self):
+        minutes=TightChannelHorizonTests().minutes()
+        for data in (minutes,[m for m in minutes if m.t!=7200]):
+            bars,quotes,partial=s.complete_bars(data,300)
+            original=tc.summarize([tc.inventory(bars,quotes,partial,tc.labels(bars),6)])
+            rows=cd.study(data,original)
+            summary=cd.summarize(rows)
+            self.assertEqual(summary["TIGHT"]["retained"],original["narrow_retained"])
+            original["states"]["TIGHT_UP"]["retained"]+=1
+            with self.assertRaises(ValueError):
+                cd.study(data,original)
+
+    def test_flat_reference_consumes_inventory(self):
+        minutes=[s.Minute(i*60,100.,101.,99.,100.,i*60000,100.,100.1) for i in range(301)]
+        bars,quotes,partial=s.complete_bars(minutes,300)
+        original=tc.summarize([tc.inventory(bars,quotes,partial,tc.labels(bars),6)])
+        rows=cd.study(minutes,original)
+        result=cd.summarize(rows)["OTHER"]
+        self.assertGreater(result["retained"],0)
+        self.assertEqual(result["unoriented"],result["retained"])
+        self.assertIsNone(result["mean_continuation"])
+
+    def test_decision_and_gate(self):
+        def row(mean):
+            return dict(oriented=40,mean_continuation=mean,mean_reversal=-mean,
+                        mean_continuation_stress=mean-.01)
+        pooled={k:row(.2 if k!="OTHER" else .1) for k in (*tc.STATES,"TIGHT")}
+        monthly={m:{k:dict(v) for k,v in pooled.items()} for m in s.MONTHS}
+        boot={k:dict(defined=True,lower=.01) for k in ("mean","difference")}
+        self.assertEqual(cd.decision(monthly,pooled,boot,True)["verdict"],"DIRECTIONAL_RESEARCH_LEAD_ONLY")
+        boot["mean"]["lower"]=-.01
+        self.assertEqual(cd.decision(monthly,pooled,boot,True)["verdict"],"DO_NOT_ADVANCE")
+        self.assertEqual(cd.decision(monthly,pooled,boot,False)["verdict"],"INCONCLUSIVE")
+        result=cd.report(s.Collector(),{"data_gates":{m:{"pass_gate":False} for m in s.MONTHS}},None)
+        self.assertEqual(result["status"],"DATA_INADEQUATE")
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"),"native adapter dependency installed on Windows")
+    def test_bootstrap_shared_clusters_and_reproducibility(self):
+        from datetime import date
+        studies={}
+        for month in s.MONTHS:
+            epoch=(date.fromisoformat(month+"-01")-date(1970,1,1)).days*86400
+            studies[month]=[dict(state=k,t=epoch+i*86400,value={"continuation":v})
+                            for i in range(28) for k,v in (("TIGHT_UP",.25),("OTHER",.125))]
+        b=cd.bootstrap(studies)
+        self.assertEqual(b,cd.bootstrap(studies))
+        self.assertEqual(b["mean"]["undefined"],0)
+        self.assertAlmostEqual(b["mean"]["lower"],.25)
+        self.assertAlmostEqual(b["difference"]["lower"],.125)
 
 
 if __name__=="__main__":
