@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import data_audit as a
 import market_structure as s
 import entry_path as ep
+import tight_channel as tc
 
 
 def row(day,bars=100,ticks=200,covered=100,valid=200,**changes):
@@ -330,6 +331,72 @@ class TimeframeComparisonTests(unittest.TestCase):
                                       {"data_gates":{m:{"pass_gate":False} for m in s.MONTHS}})
         self.assertEqual(result["status"],"DATA_INADEQUATE")
         self.assertIsNone(result["pooled"])
+
+
+class TightChannelTests(unittest.TestCase):
+    def bars(self, closes):
+        return [s.Bar(i*300,c,c+.1,c-.1,c) for i,c in enumerate(closes)]
+
+    def test_up_down_and_deep_retracement(self):
+        up=self.bars([100+i for i in range(12)])
+        down=self.bars([120-i for i in range(12)])
+        self.assertEqual(tc.classify(up),"TIGHT_UP")
+        self.assertEqual(tc.classify(down),"TIGHT_DOWN")
+        b=up[-1]
+        deep=up[:-1]+[s.Bar(b.t,b.open,b.high,99.,b.close)]
+        self.assertEqual(tc.classify(deep),"OTHER")
+
+    def test_nonadvancing_run_and_flat(self):
+        self.assertEqual(tc.classify(self.bars([100,101,102,103,103,103,103,104,105,106,107,108])),"OTHER")
+        self.assertEqual(tc.classify(self.bars([100,101,102,103,103,103,104,105,106,107,108,109])),"TIGHT_UP")
+        self.assertEqual(tc.classify(self.bars([100]*12)),"OTHER")
+        self.assertEqual(tc.classify(self.bars([100,101,100,101,100,101,100,101,100,101,100,101])),"OTHER")
+
+    def test_causality_and_gap(self):
+        bars=self.bars([100+i for i in range(35)])
+        result=tc.labels(bars)
+        self.assertEqual(result[:11],[None]*11)
+        self.assertEqual(result[11],"TIGHT_UP")
+        for n in range(len(bars)+1):
+            self.assertEqual(tc.labels(bars[:n]),result[:n])
+        broken=bars[:15]+bars[16:]
+        labels=tc.labels(broken)
+        self.assertEqual(labels[15:26],[None]*11)
+        self.assertEqual(labels[26],"TIGHT_UP")
+        b=bars[11]
+        self.assertIsNone(tc.classify(bars[:11]+[s.Bar(b.t,b.open,b.high,0.,b.close)]))
+
+    def test_sample_inventory_and_nonoverlap(self):
+        minutes=[s.Minute(i*60,100.+i//5,100.1+i//5,99.9+i//5,100.+i//5,
+                          i*60000,100.+i//5,100.1+i//5) for i in range(300)]
+        result=tc.summarize([tc.study(minutes)])
+        self.assertEqual(result["classified_bars"],49)
+        # The last complete candle closes at 18000, but the fixture ends
+        # at minute 17940. A forward candle alone is not an endpoint quote.
+        self.assertEqual(result["states"]["TIGHT_UP"]["eligible"],24)
+        self.assertEqual(result["narrow_retained"],1)
+        # One observed endpoint minute restores the boundary sample, without
+        # creating another complete M5 candle or changing state occupancy.
+        endpoint=minutes+[s.Minute(18000,160.,160.1,159.9,160.,18000000,160.,160.1)]
+        with_endpoint=tc.summarize([tc.study(endpoint)])
+        self.assertEqual(with_endpoint["complete_bars"],60)
+        self.assertEqual(with_endpoint["partial_buckets"],1)
+        self.assertEqual(with_endpoint["classified_bars"],49)
+        self.assertEqual(with_endpoint["states"]["TIGHT_UP"]["eligible"],25)
+        self.assertEqual(with_endpoint["narrow_retained"],2)
+        self.assertEqual(result["states"]["TIGHT_UP"]["median_run_bars"],49)
+        self.assertEqual(result["states"]["TIGHT_UP"]["same_state_next_bar"],1.)
+        self.assertEqual(result["states"]["OTHER"]["n"],0)
+        # Month boundaries do not combine runs.
+        double=tc.summarize([tc.study(minutes),tc.study(minutes)])
+        self.assertEqual(double["states"]["TIGHT_UP"]["observed_runs"],2)
+
+    def test_gate_suppresses_results(self):
+        result=tc.report(s.Collector(),{"data_gates":{m:{"pass_gate":False} for m in s.MONTHS}})
+        self.assertEqual(result["status"],"DATA_INADEQUATE")
+        self.assertIsNone(result["pooled"])
+        self.assertFalse(result["returns_calculated"])
+        self.assertFalse(result["automatic_promotion"])
 
 
 if __name__=="__main__":
