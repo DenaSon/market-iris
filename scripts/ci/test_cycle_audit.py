@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import cycle_audit as ca
+import cycle_review as review
 import market_structure as ms
 
 
@@ -66,7 +67,92 @@ class AuditTests(unittest.TestCase):
     def test_published_summary_has_no_key(self):
         with patch.object(ca,"prepare",return_value=({"status":"AWAITING_HUMAN_REVIEW"},[{"bars":"hidden"}])), \
              patch.object(ca,"seal",return_value=b"ciphertext"), \
-             patch.object(Path,"is_file",return_value=True), tempfile.TemporaryDirectory() as tmp:
+             tempfile.TemporaryDirectory() as tmp:
             ca.write_report(Path(tmp),"fixture",None,None,None)
+            ca.seal.assert_not_called()
+            ca.write_report(Path(tmp),"fixture",None,None,None,Path("recipient.crt"))
             self.assertNotIn("hidden",(Path(tmp)/"cycle-audit.json").read_text())
             self.assertEqual((Path(tmp)/"08r01-review.cms").read_bytes(),b"ciphertext")
+
+
+
+
+def example(i):
+    m = ms.MONTHS[i%4]
+    week = review.week_index(review.date.fromisoformat(m+"-03"))
+    label = ("TIGHT_UP","TIGHT_DOWN","RANGE","BO_DOWN")[i//4%4]
+    return dict(month=m,week=week,weight=1 if label!="BO_DOWN" else 3,
+                tight=label if label.startswith("TIGHT") else "OTHER",
+                range="RANGE_LOW" if label=="RANGE" else "OTHER",bars=[[35,55,5,20]]*40,
+                bounds=[10,70] if label=="RANGE" else None,
+                pair=[label,label],panel=label,human_bounds=[10,70] if label=="RANGE" else None)
+
+
+class ReviewTests(unittest.TestCase):
+    def test_blind_files_and_lock(self):
+        with tempfile.TemporaryDirectory() as root:
+            folder = Path(root)/"review"
+            cases = [example(i) for i in range(16)]
+            review.create(dict(protocol="08R-01",source=ca.DIGEST,cases=cases),folder)
+            maps = review.read(folder/"private.json")["maps"]
+            self.assertFalse(set(maps["A"]) & set(maps["B"]))
+            for role in maps:
+                page = (folder/f"MarketIris-{role}.html").read_text(encoding="utf-8")
+                self.assertNotIn("2026-",page)
+                self.assertNotIn('"tight":',page)
+                self.assertNotIn('"week":',page)
+                self.assertNotIn("__PACK__",page)
+
+            def ballot(role,mapping):
+                path = Path(root)/role
+                choices = []
+                for uid,i in mapping.items():
+                    label = cases[i]["panel"]
+                    if i==0 and role=="B":
+                        label = "BROAD_UP"
+                    choices.append(dict(id=uid,label=label,bounds=cases[i]["bounds"],
+                                        confidence="high",reason="test"))
+                review.save(path,dict(role=role,protocol="08R-01",votes=choices))
+                return path
+
+            a,b = (ballot(role,maps[role]) for role in ("A","B"))
+            review.lock(folder,a,b)
+            third = review.read(folder/"locked.json")["third"]
+            self.assertEqual(list(third.values()),[0])
+            c = ballot("C",third)
+            with self.assertRaises(ValueError):
+                review.adjudicate(folder,a,b,None)
+            actual = review.adjudicate(folder,a,b,c)
+            self.assertEqual(actual[0]["panel"],"TIGHT_UP")
+            self.assertEqual(actual[8]["human_bounds"],[10,70])
+            a.write_bytes(a.read_bytes()+b" ")
+            with self.assertRaises(ValueError):
+                review.adjudicate(folder,a,b,c)
+
+    def test_reject_incomplete_duplicate_and_invalid(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root)/"votes.json"
+            v = dict(id="one",label="RANGE",bounds=[5,80],reason="fixture",confidence="low")
+            for votes in ([],[v,v],[dict(v,bounds=[60,20])],[dict(v,label="unknown")]):
+                path.write_text(json.dumps(dict(role="A",protocol="08R-01",votes=votes)))
+                with self.assertRaises(ValueError):
+                    review.votes(path,"A",{"one":0})
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"),"native adapter dependency")
+    def test_paired_score_and_wrong_direction(self):
+        cases = [example(i) for i in range(160)]
+        score = review.score(cases)
+        self.assertAlmostEqual(score["kappa"],1)
+        self.assertEqual(score["tight"]["decision"],"PLAN_VALIDATION_ONLY")
+        self.assertEqual(score["range_geometry"]["mean_iou"],1)
+        self.assertEqual(score["range"]["confusion"]["OTHER"]["BO_DOWN"],120)
+        cases[0]["tight"]="TIGHT_DOWN"
+        cases[1]["panel"]="UNSURE"
+        tight = review.score(cases)["tight"]
+        self.assertAlmostEqual(tight["precision"]["value"],78/79)
+        self.assertAlmostEqual(tight["precision"]["pessimistic"],78/80)
+        self.assertAlmostEqual(tight["recall"]["value"],78/79)
+        self.assertEqual(review.score(cases[:16])["range"]["decision"],"INCONCLUSIVE")
+        for r in cases:
+            r["pair"]=["RANGE","BO_UP"]
+        self.assertEqual(review.score(cases)["range"]["decision"],"REVIEW_RUBRIC")

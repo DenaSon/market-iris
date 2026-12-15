@@ -284,6 +284,7 @@ def main():
     parser.add_argument("--server",required=True,choices=[SERVER])
     parser.add_argument("--reports",required=True,type=Path)
     parser.add_argument("--commit",required=True)
+    parser.add_argument("--review-certificate", type=Path, help="Local opt-in for encrypted 08R-01 human review")
     args=parser.parse_args()
     import MetaTrader5 as mt5
     identity=json.loads((args.reports/"symbol-resolution.json").read_text(encoding="utf-8-sig"))
@@ -391,7 +392,7 @@ def main():
         lines+=channel_direction.markdown(direction)
         lines+=trading_range.markdown(ranges)
         lines+=range_edge.markdown(edges)
-        lines+=cycle_audit.write_report(args.reports,args.commit,structure_collector,structural,rows)
+        lines+=cycle_audit.write_report(args.reports,args.commit,structure_collector,structural,rows,args.review_certificate)
         (args.reports/"data-audit.md").write_text("\n".join(lines)+"\n",encoding="utf-8")
         print(f"DATA AUDIT COMPLETE: {result['verdict']}",flush=True)
     finally:

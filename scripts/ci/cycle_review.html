@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>MarketIris • داوری مستقل</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.85 Tahoma,"Noto Sans Arabic",sans-serif;background:#f1f5f8;color:#142e45;margin:0}
+main{width:min(920px,100%);margin:auto;padding:16px}header,.row,nav{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+b{color:#09655e}h1{font-size:21px;margin:6px 0}article{padding:18px;border:1px solid #d5e0e8;background:#fff;border-radius:16px}
+p,details{margin:5px 0 12px}summary{cursor:pointer;color:#166763}progress{width:100%;accent-color:#08786f;height:10px}
+svg{width:100%;display:block;direction:ltr;background:#fafcfd;border-radius:10px}fieldset{padding:0;border:none;margin:12px 0}legend{font-weight:bold;padding:2px 0 6px}
+.choices{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}.choices label{cursor:pointer;position:relative}
+.choices input{position:absolute;opacity:0}.choices span,button,select,input[type=number],textarea{font:inherit;border:1px solid #bacbd5;border-radius:9px;color:inherit;background:#fff;padding:6px 10px}
+.choices span{display:block;text-align:center}.choices input:checked+span{color:#006259;background:#e1f6f0;border-color:#138377;font-weight:bold}
+.choices input:focus-visible+span{outline:2px solid #346ddd}textarea{width:100%;resize:vertical;display:block;margin:5px 0 12px}button{cursor:pointer}button:disabled{opacity:.42;cursor:default}
+.primary{background:#09695f;border-color:#09695f;color:white}small{color:#536b7d}#error{color:#ad352f}#bounds{margin:10px 0}footer{margin-top:13px;font-size:13px}
+@media(max-width:620px){main{padding:10px}article{padding:11px}.choices{grid-template-columns:1fr 1fr}body{font-size:14px}h1{font-size:18px}button{padding:7px 9px}}
+</style>
+<main>
+<header><b dir="ltr">MARKET IRIS　/　M5</b><span id="status"></span></header>
+<progress id="progress"></progress>
+<h1>وضعیت بازار در آخرین کندل بسته‌شده چیست؟</h1>
+<details><summary>راهنمای داوری مستقل</summary>
+از چپ به راست بخوانید. آخرین موج فعال را در زمینهٔ ۴۰ کندل بسنجید. عبور پرقدرت از سطح قبلی را شکست، پیشروی با اصلاح کم‌عمق را کانال باریک و پیشروی سقف‌ها و کف‌ها با اصلاح‌های بزرگ‌تر را کانال پهن در نظر بگیرید. رفت‌وبرگشت میان مرزهای مشترک بدون پیشروی پایدار نشانهٔ محدوده است. اگر بین دو برداشت یا مقیاس تردید دارید، مبهم را انتخاب کنید. نتیجهٔ آینده را پیش‌بینی نکنید. پاسخ‌ها را مستقل و پیش از گفت‌وگو ثبت کنید.</details>
+<article>
+<div class="row"><b id="counter"></b><small>قیمت نسبی از ۰ تا ۱۰۰　 •　 هر کندل ۵ دقیقه</small></div>
+<svg viewBox="0 0 840 336" id="chart" role="img" aria-label="چهل کندل پنج‌دقیقه‌ای طلا"></svg>
+<fieldset><legend>وضعیت و جهت</legend><div class="choices" id="choices"></div></fieldset>
+<div id="bounds" hidden>مرزهای محدوده روی محور نسبی
+<label>کف <input type="number" id="lo" dir="ltr" min="0" max="100" step="any"></label>
+<label>سقف <input type="number" id="hi" dir="ltr" min="0" max="100" step="any"></label></div>
+<div class="row"><label>اطمینان به پاسخ
+<select id="confidence"><option value="">انتخاب کنید</option><option value="low">کم</option><option value="medium">متوسط</option><option value="high">زیاد</option></select></label>
+<small id="stored"></small></div>
+<label>دلیل کوتاه<textarea rows="2" id="reason" maxlength="400" placeholder="کدام ویژگی نمودار در تصمیم شما مؤثر بود؟"></textarea></label>
+<div role="alert" id="error"></div>
+<nav><button id="back">قبلی</button><button id="next" class="primary">ثبت و بعدی</button><button id="save">ذخیرهٔ پیش‌نویس</button><button id="export" disabled>دریافت پاسخ نهایی</button></nav>
+</article>
+<footer>این فرم آفلاین است. برای ادامه روی دستگاه دیگر، پیش‌نویس را ذخیره و در همین فرم بازیابی کنید. پس از تکمیل، فقط فایل پاسخ نهایی را به مسئول پژوهش تحویل دهید.<br><label>بازیابی پیش‌نویس <input type="file" id="load" accept=".json"></label></footer>
+</main>
+<script>
+"use strict";
+const {role,charts}=__PACK__;
+const el=id=>document.getElementById(id), key='MI38-'+charts[0].id, fa=n=>n.toLocaleString('fa-IR');
+const labels={BO_UP:'شکست صعودی',BO_DOWN:'شکست نزولی',TIGHT_UP:'باریک صعودی',TIGHT_DOWN:'باریک نزولی',BROAD_UP:'پهن صعودی',BROAD_DOWN:'پهن نزولی',RANGE:'خنثی',UNSURE:'مبهم'};
+let i=0, answers=charts.map(c=>({id:c.id,label:'',bounds:null,confidence:'',reason:''}));
+function restore(data){
+ if(data.role!==role||data.votes.length!==charts.length||!data.votes.every((a,k)=>a.id===charts[k].id&&typeof a.reason==='string'&&(!a.bounds||Array.isArray(a.bounds))))throw Error();
+ answers=data.votes;i=answers.findIndex(a=>!valid(a));if(i<0)i=0;
+}
+function valid(a){return Object.hasOwn(labels,a.label)&&['low','medium','high'].includes(a.confidence)&&a.reason.trim()&&
+ (a.label!=='RANGE'||(a.bounds&&a.bounds.every(Number.isFinite)&&0<=a.bounds[0]&&a.bounds[0]<a.bounds[1]&&a.bounds[1]<=100))}
+try{if(localStorage.getItem(key))restore(JSON.parse(localStorage.getItem(key)))}catch{}
+el('choices').innerHTML=Object.entries(labels).map(([v,t])=>'<label><input type="radio" name="label" value="'+v+'"><span>'+t+'</span></label>').join('');
+const buttons=[...document.querySelectorAll('input[name=label]')];
+function draw(){
+ const y=v=>318-3*v;
+ let svg='';
+ for(let v=0;v<=100;v+=10)svg+='<path d="M8 '+y(v)+'H793" stroke="#dee7ee"/><text x="800" y="'+(y(v)+5)+'" font-size="16" fill="#466077">'+v+'</text>';
+ charts[i].bars.forEach(([o,h,l,c],j)=>{
+ const x=19+j*19.55,color=c>=o?'#04786c':'#b4384b';
+ svg+='<path stroke="'+color+'" stroke-width="2" d="M'+x+' '+y(h)+'V'+y(l)+'"/><rect fill="'+color+'" x="'+(x-6)+'" y="'+y(Math.max(o,c))+'" width="12" height="'+Math.max(1.7,3*Math.abs(o-c))+'"/>';
+ });
+ el('chart').innerHTML=svg;
+}
+function pack(){return JSON.stringify({protocol:'08R-01',role,votes:answers})}
+function progress(){
+ const n=answers.filter(valid).length;
+ el('status').textContent='داور '+"\u2066"+role+"\u2069"+'　 •　 '+fa(n)+' از '+fa(charts.length)+' کامل';
+ el('counter').textContent='نمودار '+fa(i+1);el('progress').max=charts.length;el('progress').value=n;
+ el('back').disabled=!i;el('next').textContent=i===charts.length-1?'بررسی تکمیل':'ثبت و بعدی';
+ el('export').disabled=n!==charts.length;el('export').className=el('export').disabled?'':'primary';
+}
+function show(){
+ const a=answers[i];draw();buttons.forEach(b=>b.checked=b.value===a.label);
+ el('confidence').value=a.confidence;el('reason').value=a.reason;
+ el('lo').value=a.bounds?.[0]??'';el('hi').value=a.bounds?.[1]??'';
+ el('bounds').hidden=a.label!=='RANGE';el('error').textContent='';progress();
+}
+function update(){
+ const a=answers[i];a.label=buttons.find(b=>b.checked)?.value||'';
+ a.reason=el('reason').value;a.confidence=el('confidence').value;
+ el('bounds').hidden=a.label!=='RANGE';
+ a.bounds=a.label==='RANGE'?['lo','hi'].map(id=>el(id).value===''?null:Number(el(id).value)):null;
+ try{localStorage.setItem(key,pack());el('stored').textContent='ذخیره روی همین مرورگر'}catch{el('stored').textContent='پیش‌نویس را ذخیره کنید'}
+ el('error').textContent='';progress();
+}
+document.querySelector('article').oninput=update;
+el('back').onclick=()=>{if(i>0){i--;show()}};
+el('next').onclick=()=>{
+ update();if(!valid(answers[i])){el('error').textContent='وضعیت، اطمینان، دلیل و در حالت خنثی دو مرز معتبر لازم است.';return}
+ if(i<charts.length-1){i++;show()}else{const k=answers.findIndex(a=>!valid(a));if(k>=0){i=k;show()}else el('stored').textContent='پاسخ نهایی را دریافت کنید'}
+};
+function download(kind){
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([pack()],{type:'application/json'}));a.download='MarketIris-'+role+'-'+kind+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+}
+el('save').onclick=()=>download('draft');
+el('export').onclick=()=>{update();if(answers.every(valid))download('final')};
+el('load').onchange=async e=>{try{restore(JSON.parse(await e.target.files[0].text()));show();update()}catch{el('error').textContent='فایل به این فرم تعلق ندارد.'}};
+show();
+</script>
+</html>

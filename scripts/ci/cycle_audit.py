@@ -2,7 +2,6 @@
 from collections import Counter
 import hashlib
 import json
-from pathlib import Path
 import subprocess
 
 import market_structure as ms
@@ -122,12 +121,11 @@ def seal(cases, certificate):
                           stdout=subprocess.PIPE, check=True, timeout=30).stdout
 
 
-def write_report(folder, commit, source, structural, days):
+def write_report(folder, commit, source, structural, days, certificate=None):
     result, cases = prepare(source,structural,days)
     result["source_commit"] = commit
-    cert = Path(__file__).with_name("08r01-review.crt")
-    if cases and cert.is_file():
-        sealed = seal(cases,cert)
+    if cases and certificate is not None:
+        sealed = seal(cases,certificate)
         result["envelope_sha256"] = hashlib.sha256(sealed).hexdigest()
         (folder/"08r01-review.cms").write_bytes(sealed)
     (folder/"cycle-audit.json").write_text(json.dumps(result,indent=2,allow_nan=False)+"\n",
