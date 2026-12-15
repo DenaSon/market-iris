@@ -14,6 +14,7 @@ import entry_path as entry_path
 import tight_channel as tight_channel
 import channel_direction as channel_direction
 import trading_range as trading_range
+import range_edge as range_edge
 
 # Frozen calendar inventory, no outcome-based date selection. Half-open UTC API dates.
 PERIODS = (
@@ -360,6 +361,9 @@ def main():
         ranges=trading_range.report(structure_collector,structural)
         ranges.update(source_commit=args.commit,server=args.server,symbol=symbol)
         write_json(args.reports/"trading-range.json",ranges)
+        edges=range_edge.report(structure_collector,structural,ranges)
+        edges.update(source_commit=args.commit,server=args.server,symbol=symbol)
+        write_json(args.reports/"trading-range-edge.json",edges)
         lines=["# MVP-02E-06A-02 — historical data audit","","Read-only native history; aggregate research diagnostics only.",
                f"Verified terminal MaxBars: {actual_maxbars}.",
                f"Coverage verdict: **{result['verdict']}**.","",
@@ -385,6 +389,7 @@ def main():
         lines+=tight_channel.horizon_markdown(horizons)
         lines+=channel_direction.markdown(direction)
         lines+=trading_range.markdown(ranges)
+        lines+=range_edge.markdown(edges)
         (args.reports/"data-audit.md").write_text("\n".join(lines)+"\n",encoding="utf-8")
         print(f"DATA AUDIT COMPLETE: {result['verdict']}",flush=True)
     finally:

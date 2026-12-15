@@ -11,6 +11,7 @@ import entry_path as ep
 import tight_channel as tc
 import channel_direction as cd
 import trading_range as tr
+import range_edge as re
 
 
 def row(day,bars=100,ticks=200,covered=100,valid=200,**changes):
@@ -567,6 +568,72 @@ class TradingRangeTests(unittest.TestCase):
         self.assertTrue(all(tr.checks(monthly,pooled).values()))
         monthly[s.MONTHS[0]]["edge_retained"]=29
         self.assertFalse(tr.checks(monthly,pooled)["monthly_edges"])
+
+
+class RangeEdgeTests(unittest.TestCase):
+    def test_sides_and_cost(self):
+        a=SimpleNamespace(bid=100.,ask=100.25)
+        z=SimpleNamespace(bid=102.,ask=102.5)
+        v=re.response(1,8.,a,z)
+        w=re.response(-1,8.,a,z)
+        self.assertAlmostEqual(v["inward"],.21875)
+        self.assertAlmostEqual(v["outward"],-.3125)
+        self.assertAlmostEqual(v["inward_stress"],.1875)
+        self.assertAlmostEqual(v["outward_stress"],-.375)
+        self.assertEqual(w["inward"],v["outward"])
+        self.assertEqual(w["outward"],v["inward"])
+        with self.assertRaises(ValueError):
+            re.response(1,0.,a,z)
+
+    def test_reference_geometry(self):
+        prior=[s.Bar(i*300,104.,108.,100.,104.) for i in range(21)]
+        for close,state in ((102.,"RANGE_LOW"),(106.,"RANGE_HIGH"),(104.,None),(109.,None)):
+            window=prior+[s.Bar(6300,close,max(close,108.),100.,close)]
+            self.assertEqual(tr.classify(window),("OTHER",None))
+            self.assertEqual(re.geometry(window),(state,8.) if state else None)
+        flat=[s.Bar(i*300,100.,100.,100.,100.) for i in range(22)]
+        self.assertIsNone(re.geometry(flat))
+
+    def test_inventory_and_reference_slot(self):
+        minutes=[s.Minute(i*60,101.+6*((i//5)%2),108.,100.,101.+6*((i//5)%2),
+                         i*60000,101.,101.25) for i in range(171)]
+        for data in (minutes,[m for m in minutes if m.t!=8100]):
+            original=tr.summarize([tr.study(data)])
+            out=re.summarize([re.study(data,original)])
+            self.assertEqual(out["RANGE"]["n"],original["edge_retained"])
+            original["states"]["RANGE_HIGH"]["eligible"]+=1
+            with self.assertRaises(ValueError):
+                re.study(data,original)
+        flat=[s.Minute(i*60,101.,108.,100.,101.,i*60000,101.,101.25) for i in range(171)]
+        original=tr.summarize([tr.study(flat)])
+        out=re.summarize([re.study(flat,original)])
+        self.assertEqual(out["OTHER_LOW"]["n"],original["states"]["OTHER"]["retained"])
+        self.assertEqual(out["excluded"]["other_not_edge"],0)
+        self.assertEqual(out["RANGE"]["n"],0)
+
+    def test_gates(self):
+        def row(mean):
+            return dict(n=40,mean_inward=mean,mean_outward=-mean,mean_inward_stress=mean-.01)
+        pooled={k:row(.2 if k.startswith("RANGE") else .1) for k in (*re.GROUPS,"RANGE","REFERENCE")}
+        monthly={m:{k:dict(v) for k,v in pooled.items()} for m in s.MONTHS}
+        boot={k:dict(defined=True,lower=.01) for k in ("mean","difference")}
+        self.assertEqual(re.decision(monthly,pooled,boot,True)["verdict"],"EDGE_RESEARCH_LEAD_ONLY")
+        boot["difference"]["lower"]=-.01
+        self.assertEqual(re.decision(monthly,pooled,boot,True)["verdict"],"DO_NOT_ADVANCE")
+        self.assertEqual(re.decision(monthly,pooled,boot,False)["verdict"],"INCONCLUSIVE")
+        self.assertEqual(re.report(s.Collector(),{"data_gates":{m:{"pass_gate":False} for m in s.MONTHS}},None)["status"],"DATA_INADEQUATE")
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"),"native adapter dependency installed on Windows")
+    def test_bootstrap_adapter(self):
+        studies={}
+        for month in s.MONTHS:
+            epoch=(date.fromisoformat(month+"-01")-date(1970,1,1)).days*86400
+            studies[month]=dict(rows=[dict(state=k,t=epoch+i*86400,value={"inward":v})
+                    for i in range(28) for k,v in (("RANGE_LOW",.25),("OTHER_HIGH",.125))])
+        boot=re.bootstrap(studies)
+        self.assertEqual(boot,re.bootstrap(studies))
+        self.assertAlmostEqual(boot["mean"]["lower"],.25)
+        self.assertAlmostEqual(boot["difference"]["lower"],.125)
 
 
 if __name__=="__main__":
