@@ -1,0 +1,97 @@
+name: MarketIris prospective daily history
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+    inputs:
+      day:
+        description: 'Optional missing day YYYY-MM-DD (within frozen recovery window)'
+        required: false
+        type: string
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/workflows/prospective-daily.yml'
+      - 'scripts/ci/prospective_batch.py'
+      - 'scripts/ci/test_prospective_batch.py'
+      - 'scripts/ci/broker-session.ps1'
+      - 'scripts/ci/verify-broker.ps1'
+      - 'scripts/ci/data_audit.py'
+      - 'scripts/ci/market_structure.py'
+      - 'scripts/ci/requirements-symbol-discovery.txt'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: prospective-daily-${{ github.event_name == 'pull_request' && github.ref || 'master' }}
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: github.repository == 'DenaSon/market-iris' && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name != 'pull_request' && github.ref == 'refs/heads/master'))
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Determine frozen day or smoke
+        id: plan
+        shell: pwsh
+        env:
+          REQUESTED_DAY: ${{ inputs.day || '' }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if($env:GITHUB_EVENT_NAME -eq 'pull_request'){
+            'day=2026-10-13' | Add-Content $env:GITHUB_OUTPUT
+            'smoke=true' | Add-Content $env:GITHUB_OUTPUT
+            return
+          }
+          $argsList=@('-3.12','-B','scripts/ci/prospective_batch.py','--plan')
+          if($env:REQUESTED_DAY){$argsList+=@('--day',$env:REQUESTED_DAY)}
+          $day=py @argsList
+          if($LASTEXITCODE -ne 0){throw 'Invalid collection date'}
+          if($day -ne 'SKIP'){
+            $existing=gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts?name=marketiris-native-$day&per_page=100"
+            if($LASTEXITCODE -ne 0){throw 'Archive inventory unavailable'}
+            if(@(($existing | ConvertFrom-Json).artifacts | Where-Object {-not $_.expired}).Count -gt 0){$day='SKIP'}
+          }
+          "day=$day" | Add-Content $env:GITHUB_OUTPUT
+          'smoke=false' | Add-Content $env:GITHUB_OUTPUT
+      - name: Prepare read-only adapter and fixtures
+        if: steps.plan.outputs.day != 'SKIP'
+        shell: pwsh
+        run: |
+          py -3.12 -m venv (Join-Path $env:RUNNER_TEMP 'marketiris-discovery')
+          if($LASTEXITCODE -ne 0){throw 'Venv failed'}
+          $python=Join-Path $env:RUNNER_TEMP 'marketiris-discovery/Scripts/python.exe'
+          & $python -m pip install --disable-pip-version-check --only-binary=:all: -r scripts/ci/requirements-symbol-discovery.txt
+          if($LASTEXITCODE -ne 0){throw 'Dependencies failed'}
+          & $python -B -m unittest discover -s scripts/ci -p 'test_prospective_batch.py' -v
+          if($LASTEXITCODE -ne 0){throw 'Batch fixtures failed'}
+      - name: Capture one completed native history day
+        if: steps.plan.outputs.day != 'SKIP'
+        shell: pwsh
+        env:
+          MT5_INVESTOR_PASSWORD: ${{ secrets.MT5_PASSWORD }}
+          DAY: ${{ steps.plan.outputs.day }}
+          SMOKE: ${{ steps.plan.outputs.smoke }}
+        run: |
+          ./scripts/ci/verify-broker.ps1 -Mode prospectivebatch -CollectionDay $env:DAY -CollectionSmoke:($env:SMOKE -eq 'true')
+      - name: Upload successful daily market-only archive
+        if: success() && steps.plan.outputs.day != 'SKIP' && steps.plan.outputs.smoke == 'false'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: marketiris-native-${{ steps.plan.outputs.day }}
+          path: |
+            ci-artifacts/prospectivebatch/symbols/XAUUSD/batch/native.npz
+            ci-artifacts/prospectivebatch/symbols/XAUUSD/batch/manifest.json
+          if-no-files-found: error
+          retention-days: 90
+      - name: Retain smoke or failed quality metadata only
+        if: always() && steps.plan.outputs.day != '' && steps.plan.outputs.day != 'SKIP' && (failure() || steps.plan.outputs.smoke == 'true')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: marketiris-native-diagnostic-${{ steps.plan.outputs.day }}-${{ github.run_attempt }}
+          path: ci-artifacts/prospectivebatch/symbols/XAUUSD/batch/manifest.json
+          if-no-files-found: warn
+          retention-days: 30

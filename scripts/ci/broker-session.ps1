@@ -4,7 +4,9 @@ param(
     [Parameter(Mandatory)][hashtable]$Demo,
     [string]$DiscoveryPython,
     [ValidateSet('EURUSD','XAUUSD')][string]$Canonical='EURUSD',
-    [switch]$HistoryAudit
+    [switch]$HistoryAudit,
+    [string]$CollectionDay,
+    [switch]$CollectionSmoke
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -24,7 +26,7 @@ if(Test-Path -LiteralPath $logRoot){
 }
 # Only the disposable history-audit terminal receives the enlarged chart cache.
 # Official MT5 custom configuration: [Charts] MaxBars, applied on fresh start.
-$chartSettings=if($HistoryAudit){"[Charts]`r`nMaxBars=1000000"}else{''}
+$chartSettings=if($HistoryAudit -or $CollectionDay){"[Charts]`r`nMaxBars=1000000"}else{''}
 @"
 [Common]
 Login=$($Demo.Login)
@@ -104,7 +106,21 @@ try{
            [IO.Path]::GetFullPath($resolved.data_path) -ne [IO.Path]::GetFullPath($Portable)){
             throw 'Invalid symbol resolution evidence'
         }
-        if($HistoryAudit){
+        if($CollectionDay){
+            if($HistoryAudit -or $Canonical -ne 'XAUUSD' -or $CollectionDay -notmatch '^\d{4}-\d{2}-\d{2}$'){throw 'Invalid native collection mode'}
+            $batchScript=Join-Path $PSScriptRoot 'prospective_batch.py'
+            $batchArgs=@('-B',('"{0}"' -f $batchScript),'--terminal',('"{0}"' -f (Join-Path $Portable 'terminal64.exe')),
+                '--login',$Demo.Login,'--server',$Demo.Server,'--reports',('"{0}"' -f $Reports),'--commit',$env:GITHUB_SHA,'--day',$CollectionDay)
+            if($CollectionSmoke){$batchArgs+='--smoke'}
+            $batch=Start-Process -FilePath $DiscoveryPython -ArgumentList $batchArgs -PassThru -NoNewWindow
+            if(-not $batch.WaitForExit(900000)){
+                Stop-Process -Id $batch.Id -Force -ErrorAction SilentlyContinue
+                throw 'NATIVE_COLLECTION_TIMEOUT'
+            }
+            if($batch.ExitCode -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $Reports 'batch/manifest.json'))){
+                throw 'NATIVE_COLLECTION_FAILED'
+            }
+        }elseif($HistoryAudit){
             if($Canonical -ne 'XAUUSD'){throw 'History audit requires resolved gold instrument'}
             $auditScript=Join-Path $PSScriptRoot 'data_audit.py'
             $auditArgs=@('-B',('"{0}"' -f $auditScript),'--terminal',('"{0}"' -f (Join-Path $Portable 'terminal64.exe')),
@@ -118,7 +134,7 @@ try{
                 throw 'HISTORY_AUDIT_FAILED: see retained evidence'
             }
         }
-    }elseif($HistoryAudit){throw 'History audit requires discovery adapter'}
+    }elseif($HistoryAudit -or $CollectionDay){throw 'History collection requires discovery adapter'}
 }finally{
     try{
         if($null -ne $process -and -not $process.HasExited){
