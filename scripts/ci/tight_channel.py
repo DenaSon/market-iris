@@ -63,14 +63,18 @@ def labels(bars):
 
 def study(minutes):
     bars, quotes, partial = structure.complete_bars(minutes,300)
-    states = labels(bars)
+    return inventory(bars,quotes,partial,labels(bars),POLICY["feasibility_horizon_bars"])
+
+
+def inventory(bars,quotes,partial,states,h):
+    if h not in (3,6,12,24) or len(bars)!=len(states):
+        raise ValueError("Invalid channel inventory inputs")
     counts, eligible, retained = Counter(), Counter(), Counter()
     transitions = {state:Counter() for state in STATES}
     runs = {state:[] for state in STATES}
     previous = None
     run = 0
     last_endpoint = -1
-    h = POLICY["feasibility_horizon_bars"]
     for i,(bar,state) in enumerate(zip(bars,states)):
         adjacent = i>0 and bar.t-bars[i-1].t==300
         if previous is not None and state is not None and adjacent:
@@ -168,3 +172,100 @@ def markdown(result):
         for state,s in v["states"].items():
             lines.append(f"| {m}/{state} | {s['n']} | {fmt(s['share'])} | {s['median_run_bars']} | {fmt(s['same_state_next_bar'])} | {s['retained']} |")
     return lines+["","No entry rule, accuracy or predictive-power claim; OTHER is not a range label."]
+
+
+HORIZON_POLICY = dict(primary_minutes=30, diagnostic_minutes=[15,60,120],
+                      horizons_minutes=[15,30,60,120],
+                      minimum_monthly_retained=POLICY["minimum_monthly_retained"],
+                      minimum_path_fraction=POLICY["minimum_path_fraction"],
+                      minimum_pooled_per_direction=POLICY["minimum_pooled_per_direction"])
+
+
+def survival(bars, states, h):
+    """Same rolling label at every future close, conditional on observable follow-up."""
+    out = {k:dict(started=0,observable=0,survived=0,censored=0) for k in NARROW}
+    for i,state in enumerate(states):
+        if state not in NARROW:
+            continue
+        q = out[state]
+        q["started"] += 1
+        if (i+h>=len(bars) or bars[i+h].t-bars[i].t!=h*300
+                or any(x is None for x in states[i+1:i+h+1])):
+            q["censored"] += 1
+            continue
+        q["observable"] += 1
+        q["survived"] += int(all(x==state for x in states[i+1:i+h+1]))
+    return out
+
+
+def summarize_survival(items):
+    result = {}
+    for k in NARROW:
+        q = {field:sum(item[k][field] for item in items)
+             for field in ("started","observable","survived","censored")}
+        q["survival_fraction"] = q["survived"]/q["observable"] if q["observable"] else None
+        result[k] = q
+    return result
+
+
+def horizon_checks(monthly, pooled):
+    return dict(monthly_retained=all(v["narrow_retained"]>=HORIZON_POLICY["minimum_monthly_retained"]
+                                     for v in monthly.values()),
+                monthly_availability=all((v["narrow_path_fraction"] or 0)>=HORIZON_POLICY["minimum_path_fraction"]
+                                         for v in monthly.values()),
+                pooled_directions=all(pooled["states"][k]["retained"]>=HORIZON_POLICY["minimum_pooled_per_direction"]
+                                      for k in NARROW))
+
+
+def horizon_report(source, structural, original):
+    gates = structural["data_gates"]
+    meta = dict(schema=1,policy=HORIZON_POLICY,months_requested=list(structure.MONTHS),
+                classifier_policy=POLICY,data_gates=gates,observed_development_only=True,
+                returns_calculated=False,actual_trades=False,price_series_exported=False,
+                automatic_promotion=False)
+    if set(gates)!=set(structure.MONTHS):
+        raise ValueError("Incomplete horizon data gate")
+    if not all(g["pass_gate"] for g in gates.values()):
+        return dict(**meta,status="DATA_INADEQUATE",horizons=None,primary_checks=None,original_parity=None)
+    prepared = {}
+    for m in structure.MONTHS:
+        bars,quotes,partial = structure.complete_bars(source.minutes[m],300)
+        prepared[m] = (bars,quotes,partial,labels(bars))
+    horizons = {}
+    for minutes in HORIZON_POLICY["horizons_minutes"]:
+        h = minutes//5
+        samples = {m:inventory(*p,h) for m,p in prepared.items()}
+        survival_rows = {m:survival(p[0],p[3],h) for m,p in prepared.items()}
+        monthly = {m:summarize([v]) for m,v in samples.items()}
+        pooled = summarize(list(samples.values()))
+        # State counts must remain identical at every horizon.
+        if any(monthly[m]["classified_bars"]!=original["monthly"][m]["classified_bars"]
+               or any(monthly[m]["states"][k]["n"]!=original["monthly"][m]["states"][k]["n"]
+                      for k in STATES) for m in structure.MONTHS):
+            raise ValueError("Horizon changed state occupancy")
+        horizons[str(minutes)] = dict(monthly=monthly,pooled=pooled,
+                 survival_monthly={m:summarize_survival([v]) for m,v in survival_rows.items()},
+                 survival_pooled=summarize_survival(list(survival_rows.values())))
+    original_parity = (horizons["120"]["monthly"]==original["monthly"] and
+                       horizons["120"]["pooled"]==original["pooled"])
+    if not original_parity:
+        raise ValueError("Original 120-minute inventory regression")
+    primary = horizons[str(HORIZON_POLICY["primary_minutes"])]
+    checks = horizon_checks(primary["monthly"],primary["pooled"])
+    return dict(**meta,status="FEASIBLE_FOR_DIRECTIONAL_STUDY_ONLY" if all(checks.values()) else "INCONCLUSIVE",
+                horizons=horizons,primary_checks=checks,original_parity=original_parity)
+
+
+def horizon_markdown(result):
+    lines=["","## MVP-02E-08B-01B — tight-channel horizon feasibility","",
+           f"Status: **{result['status']}**. Primary 30 minutes; others descriptive only.",
+           "No returns calculated or holding period selected."]
+    if result["horizons"] is None:
+        return lines+["All metrics suppressed because strict native gate failed."]
+    lines+=["","| Horizon (minutes) | Aug | Sep | Oct | Nov | Pooled up/down |",
+            "| --- | ---: | ---: | ---: | ---: | --- |"]
+    for k,v in result["horizons"].items():
+        cells=[str(v["monthly"][m]["narrow_retained"]) for m in structure.MONTHS]
+        states=v["pooled"]["states"]
+        lines.append("| "+" | ".join([k,*cells,f"{states['TIGHT_UP']['retained']}/{states['TIGHT_DOWN']['retained']}"])+" |")
+    return lines+["","Original 120-minute report reproduced exactly. Counts across horizons are not independent."]

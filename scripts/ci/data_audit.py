@@ -349,6 +349,9 @@ def main():
         channel=tight_channel.report(structure_collector,structural)
         channel.update(source_commit=args.commit,server=args.server,symbol=symbol)
         write_json(args.reports/"tight-channel.json",channel)
+        horizons=tight_channel.horizon_report(structure_collector,structural,channel)
+        horizons.update(source_commit=args.commit,server=args.server,symbol=symbol)
+        write_json(args.reports/"tight-channel-horizons.json",horizons)
         lines=["# MVP-02E-06A-02 — historical data audit","","Read-only native history; aggregate research diagnostics only.",
                f"Verified terminal MaxBars: {actual_maxbars}.",
                f"Coverage verdict: **{result['verdict']}**.","",
@@ -371,6 +374,7 @@ def main():
         lines+=entry_path.markdown(paths)
         lines+=entry_path.comparison_markdown(comparison)
         lines+=tight_channel.markdown(channel)
+        lines+=tight_channel.horizon_markdown(horizons)
         (args.reports/"data-audit.md").write_text("\n".join(lines)+"\n",encoding="utf-8")
         print(f"DATA AUDIT COMPLETE: {result['verdict']}",flush=True)
     finally:
