@@ -15,6 +15,7 @@ import tight_channel as tight_channel
 import channel_direction as channel_direction
 import trading_range as trading_range
 import range_edge as range_edge
+import cycle_audit
 
 # Frozen calendar inventory, no outcome-based date selection. Half-open UTC API dates.
 PERIODS = (
@@ -390,6 +391,7 @@ def main():
         lines+=channel_direction.markdown(direction)
         lines+=trading_range.markdown(ranges)
         lines+=range_edge.markdown(edges)
+        lines+=cycle_audit.write_report(args.reports,args.commit,structure_collector,structural,rows)
         (args.reports/"data-audit.md").write_text("\n".join(lines)+"\n",encoding="utf-8")
         print(f"DATA AUDIT COMPLETE: {result['verdict']}",flush=True)
     finally:
