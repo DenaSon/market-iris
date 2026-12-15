@@ -342,6 +342,9 @@ def main():
         paths=path_collector.finalize(structure_collector,structural)
         paths.update(source_commit=args.commit,server=args.server,symbol=symbol)
         write_json(args.reports/"entry-path.json",paths)
+        comparison=entry_path.timeframe_comparison(path_collector,structural)
+        comparison.update(source_commit=args.commit,server=args.server,symbol=symbol)
+        write_json(args.reports/"timeframe-comparison.json",comparison)
         lines=["# MVP-02E-06A-02 — historical data audit","","Read-only native history; aggregate research diagnostics only.",
                f"Verified terminal MaxBars: {actual_maxbars}.",
                f"Coverage verdict: **{result['verdict']}**.","",
@@ -362,6 +365,7 @@ def main():
                  "2021 weeks are samples only. No raw price series, individual strategy signals or event returns were exported."]
         lines+=structure.markdown(structural)
         lines+=entry_path.markdown(paths)
+        lines+=entry_path.comparison_markdown(comparison)
         (args.reports/"data-audit.md").write_text("\n".join(lines)+"\n",encoding="utf-8")
         print(f"DATA AUDIT COMPLETE: {result['verdict']}",flush=True)
     finally:

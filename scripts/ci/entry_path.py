@@ -28,9 +28,9 @@ def breakout(bars, i):
     return side, high, low
 
 
-def signal(bars, i):
+def signal(bars, i, seconds=900):
     """Same feature universe for both families; only bars <= i are read."""
-    if i < 106 or bars[i].t-bars[i-23].t != 23*900:
+    if i < 106 or bars[i].t-bars[i-23].t != 23*seconds:
         return None
     a, b, c = bars[i-2:i+1]
     side, high, low = breakout(bars, i-2)
@@ -90,9 +90,10 @@ def path_result(side, entry, sl, tp, exit_quotes):
                 mfe_r=max(0.,float(pnl.max())), mae_r=max(0.,-float(pnl.min())))
 
 
-def evaluate_month(minutes, arrays, instrument):
+def evaluate_month(minutes, arrays, instrument, seconds=900):
     import numpy as np
-    bars, _, partial = structure.complete_bars(minutes)
+    bars, _, partial = structure.complete_bars(minutes, seconds)
+    horizon_bars = 7200//seconds
     times, bids, asks = arrays
     if len(times) != len(bids) or len(times) != len(asks) or np.any(times[1:] < times[:-1]):
         raise ValueError("Unordered or incomplete native tick path")
@@ -101,7 +102,7 @@ def evaluate_month(minutes, arrays, instrument):
     ends = {k:-1 for k in FAMILIES}
     feature_ready = 0
     for i, b in enumerate(bars):
-        f = signal(bars,i)
+        f = signal(bars,i,seconds)
         if f is None:
             continue
         feature_ready += 1
@@ -110,10 +111,10 @@ def evaluate_month(minutes, arrays, instrument):
             continue
         for k in active:
             studies[k]["detected"] += 1
-        j = i+8
+        j = i+horizon_bars
         if f["atr"] <= 0 or j >= len(bars) or bars[j].t-b.t != 7200:
             continue
-        start = (b.t+900)*1000
+        start = (b.t+seconds)*1000
         end = start+7200000
         a, z = (int(np.searchsorted(times,t,side="left")) for t in (start,end))
         if z >= len(times) or a >= z or not (0 <= times[a]-start < 60000 and 0 <= times[z]-end < 60000):
@@ -134,12 +135,14 @@ def evaluate_month(minutes, arrays, instrument):
             if int(times[a]) < ends[k]:
                 continue
             exit_quotes = bids[a:z+1] if f[k] == 1 else asks[a:z+1]
-            s["retained"].append(path_result(f[k],*levels,exit_quotes))
+            result = path_result(f[k],*levels,exit_quotes)
+            result["spread_r"] = (ask-bid)/abs(levels[0]-levels[1])
+            s["retained"].append(result)
             ends[k] = int(times[z])
     return dict(complete_bars=len(bars),partial_buckets=partial,feature_ready=feature_ready,families=studies)
 
 
-def summarize(studies):
+def summarize(studies, include_spread=False):
     result = {}
     for family in FAMILIES:
         items = [s["families"][family] for s in studies]
@@ -157,6 +160,8 @@ def summarize(studies):
                 counts["positive_share_"+k] = sum(v>0 for v in values)/n if n else None
                 gain,loss = sum(v for v in values if v>0),-sum(v for v in values if v<0)
                 counts["quote_gain_loss_"+k] = gain/loss if loss else None
+        if include_spread:
+            counts["mean_spread_r"] = fmean(r["spread_r"] for r in rows) if n else None
         result[family] = counts
     return result
 
@@ -172,6 +177,7 @@ class Collector:
         self.month = None
         self.parts = []
         self.studies = {}
+        self.m5_studies = {}
         self.bad = False
 
     def _finish(self, source):
@@ -181,6 +187,7 @@ class Collector:
             import numpy as np
             arrays = tuple(np.concatenate([p[k] for p in self.parts]) for k in range(3))
             self.studies[self.month] = evaluate_month(source.minutes[self.month],arrays,self.instrument)
+            self.m5_studies[self.month] = evaluate_month(source.minutes[self.month],arrays,self.instrument,300)
         self.parts = []
         self.bad = False
         self.month = None
@@ -232,3 +239,57 @@ def markdown(result):
             lines.append(f"| {month}/{family} | {v['detected']} | {v['path_available']} | {v['admissible']} | {v['retained']} | {n['SL']} / {n['TP']} / {n['TIMEOUT']} | {fmt(v['mean_barrier_r'])} | {fmt(v['mean_horizon_r'])} |")
     return lines+["",f"Descriptive sample screen: {result['descriptive_sample_screen']}.",
                   "No parameter selection, candidate approval, or prospective data access."]
+
+def comparison_decision(monthly, pooled, family):
+    def adequate(chart):
+        return all(s["families"][family]["retained"] >= POLICY["minimum_retained_month"]
+                   and (s["families"][family]["path_fraction"] or 0.) >= POLICY["minimum_path_fraction"]
+                   for s in monthly[chart].values())
+    gates = {chart:adequate(chart) for chart in ("M5","M15")}
+    if not all(gates.values()):
+        return dict(adequacy=gates, checks=None, verdict="INCONCLUSIVE")
+    m5, m15 = pooled["M5"][family], pooled["M15"][family]
+    checks = dict(positive_each_month=all(s["families"][family]["mean_barrier_r"]>0
+                                          for s in monthly["M5"].values()),
+                  improves_pooled=m5["mean_barrier_r"]>m15["mean_barrier_r"],
+                  improves_three_months=sum(monthly["M5"][m]["families"][family]["mean_barrier_r"] >
+                                            monthly["M15"][m]["families"][family]["mean_barrier_r"]
+                                            for m in structure.MONTHS)>=3,
+                  retains_at_least_as_many=m5["retained"]>=m15["retained"])
+    return dict(adequacy=gates,checks=checks,
+                verdict="M5_RESEARCH_LEAD_ONLY" if all(checks.values()) else "NO_M5_ADVANCE")
+
+
+def timeframe_comparison(collector, structural):
+    meta = dict(schema=1, months_requested=list(structure.MONTHS), data_gates=structural["data_gates"],
+                instrument=collector.instrument, policy=dict(seconds={"M5":300,"M15":900},
+                    horizon_seconds=7200, horizon_bars={"M5":24,"M15":8},
+                    bar_based_lookbacks=True, **{k:v for k,v in POLICY.items() if k!="horizon_bars"}),
+                observed_development_only=True,actual_trades=False,price_series_exported=False,
+                automatic_promotion=False,primary_family="pullback")
+    if not all(g["pass_gate"] for g in structural["data_gates"].values()):
+        return dict(**meta,status="DATA_INADEQUATE",monthly=None,pooled=None,decisions=None)
+    studies = {"M5":collector.m5_studies,"M15":collector.studies}
+    if any(set(v)!=set(structure.MONTHS) for v in studies.values()):
+        raise ValueError("Incomplete timeframe comparison")
+    monthly = {chart:{m:dict(complete_bars=s["complete_bars"],partial_buckets=s["partial_buckets"],
+                            feature_ready=s["feature_ready"],families=summarize([s],include_spread=True))
+                      for m,s in v.items()} for chart,v in studies.items()}
+    pooled = {chart:summarize(list(v.values()),include_spread=True) for chart,v in studies.items()}
+    return dict(**meta,status="DESCRIPTIVE_COMPLETE",monthly=monthly,pooled=pooled,
+                decisions={k:comparison_decision(monthly,pooled,k) for k in FAMILIES})
+
+
+def comparison_markdown(result):
+    lines=["","## MVP-02E-08A-04 — M5 versus M15","",f"Status: **{result['status']}**.",
+           "Same native development months, same bar-based rules, fixed two-hour clock horizon."]
+    if result["pooled"] is None:
+        return lines+["All metrics suppressed because strict native gate failed."]
+    def fmt(x):
+        return "N/A" if x is None else f"{x:.4f}"
+    lines+=["","| Chart/family | Detected | Admissible | Retained | Barrier R | Horizon R | Spread / R | Decision |",
+             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |"]
+    for chart,v in result["pooled"].items():
+        for k,r in v.items():
+            lines.append(f"| {chart}/{k} | {r['detected']} | {r['admissible']} | {r['retained']} | {fmt(r['mean_barrier_r'])} | {fmt(r['mean_horizon_r'])} | {fmt(r['mean_spread_r'])} | {result['decisions'][k]['verdict']} |")
+    return lines+["","No actual fills, independent OOS or strategy approval; full monthly aggregate results in timeframe-comparison.json."]
