@@ -12,6 +12,7 @@ from pathlib import Path
 import market_structure as structure
 import entry_path as entry_path
 import tight_channel as tight_channel
+import channel_direction as channel_direction
 
 # Frozen calendar inventory, no outcome-based date selection. Half-open UTC API dates.
 PERIODS = (
@@ -352,6 +353,9 @@ def main():
         horizons=tight_channel.horizon_report(structure_collector,structural,channel)
         horizons.update(source_commit=args.commit,server=args.server,symbol=symbol)
         write_json(args.reports/"tight-channel-horizons.json",horizons)
+        direction=channel_direction.report(structure_collector,structural,horizons)
+        direction.update(source_commit=args.commit,server=args.server,symbol=symbol)
+        write_json(args.reports/"tight-channel-direction.json",direction)
         lines=["# MVP-02E-06A-02 — historical data audit","","Read-only native history; aggregate research diagnostics only.",
                f"Verified terminal MaxBars: {actual_maxbars}.",
                f"Coverage verdict: **{result['verdict']}**.","",
@@ -375,6 +379,7 @@ def main():
         lines+=entry_path.comparison_markdown(comparison)
         lines+=tight_channel.markdown(channel)
         lines+=tight_channel.horizon_markdown(horizons)
+        lines+=channel_direction.markdown(direction)
         (args.reports/"data-audit.md").write_text("\n".join(lines)+"\n",encoding="utf-8")
         print(f"DATA AUDIT COMPLETE: {result['verdict']}",flush=True)
     finally:
