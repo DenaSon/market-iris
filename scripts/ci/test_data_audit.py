@@ -399,5 +399,48 @@ class TightChannelTests(unittest.TestCase):
         self.assertFalse(result["automatic_promotion"])
 
 
+class TightChannelHorizonTests(unittest.TestCase):
+    def minutes(self):
+        return [s.Minute(i*60,100.+i//5,100.1+i//5,99.9+i//5,100.+i//5,
+                         i*60000,100.+i//5,100.1+i//5) for i in range(301)]
+
+    def test_fixed_horizons_and_original_parity(self):
+        minutes=self.minutes()
+        bars,quotes,partial=s.complete_bars(minutes,300)
+        labels=tc.labels(bars)
+        counts=[]
+        for h,expected,retained in ((3,46,16),(6,43,8),(12,37,4),(24,25,2)):
+            out=tc.summarize([tc.inventory(bars,quotes,partial,labels,h)])
+            self.assertEqual(out["classified_bars"],49)
+            self.assertEqual(out["states"]["TIGHT_UP"]["eligible"],expected)
+            self.assertEqual(out["narrow_retained"],retained)
+            counts.append(out["narrow_retained"])
+        self.assertEqual(tc.inventory(bars,quotes,partial,labels,24),tc.study(minutes))
+
+    def test_survival_censoring_and_interruption(self):
+        bars=[s.Bar(i*300,100.,101.,99.,100.) for i in range(7)]
+        states=["TIGHT_UP","TIGHT_UP","OTHER","TIGHT_UP","TIGHT_UP","TIGHT_UP","TIGHT_UP"]
+        q=tc.survival(bars,states,3)["TIGHT_UP"]
+        self.assertEqual(q,dict(started=6,observable=3,survived=1,censored=3))
+        gap=bars[:3]+[s.Bar(b.t+300,b.open,b.high,b.low,b.close) for b in bars[3:]]
+        q=tc.survival(gap,states,3)["TIGHT_UP"]
+        self.assertEqual(q,dict(started=6,observable=1,survived=1,censored=5))
+
+    def test_report_only_primary_gate_and_parity(self):
+        source=s.Collector()
+        source.minutes={m:self.minutes() for m in s.MONTHS}
+        gates={"data_gates":{m:{"pass_gate":True} for m in s.MONTHS}}
+        original=tc.report(source,gates)
+        report=tc.horizon_report(source,gates,original)
+        self.assertTrue(report["original_parity"])
+        self.assertEqual(report["status"],"INCONCLUSIVE")
+        self.assertEqual(report["policy"]["primary_minutes"],30)
+        self.assertFalse(report["primary_checks"]["monthly_retained"])
+        self.assertFalse(report["returns_calculated"])
+        self.assertEqual(report["horizons"]["120"]["pooled"],original["pooled"])
+        gates["data_gates"][s.MONTHS[0]]["pass_gate"]=False
+        self.assertIsNone(tc.horizon_report(source,gates,original)["horizons"])
+
+
 if __name__=="__main__":
     unittest.main()
