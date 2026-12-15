@@ -371,8 +371,19 @@ class TightChannelTests(unittest.TestCase):
                           i*60000,100.+i//5,100.1+i//5) for i in range(300)]
         result=tc.summarize([tc.study(minutes)])
         self.assertEqual(result["classified_bars"],49)
-        self.assertEqual(result["states"]["TIGHT_UP"]["eligible"],25)
-        self.assertEqual(result["narrow_retained"],2)
+        # The last complete candle closes at 18000, but the fixture ends
+        # at minute 17940. A forward candle alone is not an endpoint quote.
+        self.assertEqual(result["states"]["TIGHT_UP"]["eligible"],24)
+        self.assertEqual(result["narrow_retained"],1)
+        # One observed endpoint minute restores the boundary sample, without
+        # creating another complete M5 candle or changing state occupancy.
+        endpoint=minutes+[s.Minute(18000,160.,160.1,159.9,160.,18000000,160.,160.1)]
+        with_endpoint=tc.summarize([tc.study(endpoint)])
+        self.assertEqual(with_endpoint["complete_bars"],60)
+        self.assertEqual(with_endpoint["partial_buckets"],1)
+        self.assertEqual(with_endpoint["classified_bars"],49)
+        self.assertEqual(with_endpoint["states"]["TIGHT_UP"]["eligible"],25)
+        self.assertEqual(with_endpoint["narrow_retained"],2)
         self.assertEqual(result["states"]["TIGHT_UP"]["median_run_bars"],49)
         self.assertEqual(result["states"]["TIGHT_UP"]["same_state_next_bar"],1.)
         self.assertEqual(result["states"]["OTHER"]["n"],0)
