@@ -7,6 +7,7 @@ from datetime import date
 from types import SimpleNamespace
 import data_audit as a
 import market_structure as s
+import entry_path as ep
 
 
 def row(day,bars=100,ticks=200,covered=100,valid=200,**changes):
@@ -214,6 +215,53 @@ class StructureTests(unittest.TestCase):
         minutes=s.native_minutes(bars,ticks)
         self.assertEqual((minutes[0].bid,minutes[0].close,minutes[1].quote_msc),(100.,101.,(t+60)*1000+25))
         self.assertFalse(s.native_day_ok({**row,"ohlc_matching":1}))
+
+
+class EntryPathTests(unittest.TestCase):
+    def instrument(self):
+        return dict(point=.01,tick_size=.01,digits=2,min_distance=0.)
+
+    def test_outward_stop_geometry_and_invalid_spread(self):
+        self.assertEqual(ep.stops(1,100.,100.1,1.,self.instrument()),(100.1,98.1,104.1))
+        self.assertEqual(ep.stops(-1,100.,100.1,1.,self.instrument()),(100.,102.,96.))
+        self.assertIsNone(ep.stops(1,100.,103.,1.,self.instrument()))
+        entry,sl,tp=ep.stops(1,100.,100.1,1.003,self.instrument())
+        self.assertGreaterEqual(entry-sl,2.006-1e-9)
+        self.assertGreaterEqual(tp-entry,2*(entry-sl)-1e-9)
+
+    def test_pullback_signal_and_causal_prefix(self):
+        bars=[s.Bar(i*900,100.,101.,99.,100.) for i in range(107)]
+        bars[104]=s.Bar(104*900,100.,103.,100.,102.)
+        bars[105]=s.Bar(105*900,102.,102.,101.,101.5)
+        bars[106]=s.Bar(106*900,101.5,103.,101.,102.)
+        f=ep.signal(bars,106)
+        self.assertEqual(f["pullback"],1)
+        self.assertEqual(f,ep.signal(bars+[s.Bar(107*900,1.,1.,1.,1.)],106))
+        self.assertIsNone(ep.signal(bars[:90]+bars[91:],105))
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"),"native adapter dependency installed on Windows")
+    def test_tick_order_long_short_timeout_and_gap(self):
+        import numpy as np
+        a=ep.path_result(1,100.,98.,104.,np.array([99.9,97.5,104.5,100.]))
+        self.assertEqual(a["outcome"],"SL")
+        self.assertAlmostEqual(a["barrier_r"],-1.25)
+        b=ep.path_result(1,100.,98.,104.,np.array([99.9,104.5,97.5,100.]))
+        self.assertEqual(b["outcome"],"TP")
+        self.assertAlmostEqual(b["barrier_r"],2.25)
+        c=ep.path_result(-1,100.,102.,96.,np.array([100.1,95.5,102.5,100.]))
+        self.assertEqual(c["outcome"],"TP")
+        self.assertAlmostEqual(c["barrier_r"],2.25)
+        d=ep.path_result(-1,100.,102.,96.,np.array([100.1,99.,99.5]))
+        self.assertEqual(d["outcome"],"TIMEOUT")
+        self.assertEqual(d["barrier_r"],d["horizon_r"])
+        self.assertEqual(d["difference_r"],0.)
+
+    def test_gate_suppresses_all_metrics(self):
+        c=ep.Collector(.01,.01,2,0)
+        result=c.finalize(s.Collector(),{"data_gates":{m:{"pass_gate":False} for m in s.MONTHS}})
+        self.assertEqual(result["status"],"DATA_INADEQUATE")
+        self.assertIsNone(result["pooled"])
+        self.assertFalse(result["actual_trades"])
 
 
 if __name__=="__main__":
