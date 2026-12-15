@@ -10,6 +10,7 @@ import market_structure as s
 import entry_path as ep
 import tight_channel as tc
 import channel_direction as cd
+import trading_range as tr
 
 
 def row(day,bars=100,ticks=200,covered=100,valid=200,**changes):
@@ -509,6 +510,63 @@ class ChannelDirectionTests(unittest.TestCase):
         self.assertEqual(b["mean"]["undefined"],0)
         self.assertAlmostEqual(b["mean"]["lower"],.25)
         self.assertAlmostEqual(b["difference"]["lower"],.125)
+
+
+class TradingRangeTests(unittest.TestCase):
+    def bars(self,closes):
+        return [s.Bar(i*300,c,max(108.,c),min(100.,c),c) for i,c in enumerate(closes)]
+
+    def test_alternation_and_quartiles(self):
+        prior=[101.,107.]*10+[101.]
+        for c,state in ((100.,"RANGE_LOW"),(102.,"RANGE_LOW"),(104.,"RANGE_MID"),
+                        (106.,"RANGE_HIGH"),(108.,"RANGE_HIGH")):
+            self.assertEqual(tr.classify(self.bars(prior+[c])),(state,8.))
+        self.assertEqual(tr.classify(self.bars(prior+[108.1])),("OTHER",None))
+        self.assertEqual(tr.classify(self.bars([104.]*22)),("OTHER",None))
+        self.assertEqual(tr.classify(self.bars([100.+i*.25 for i in range(22)])),("OTHER",None))
+        self.assertEqual(tr.classify(self.bars([101.,103.,101.,103.]*5+[101.,101.])),("OTHER",None))
+
+    def test_causal_prefix_gap_and_prior_bounds(self):
+        bars=self.bars([101.,107.]*16)
+        labels=tr.labels(bars)
+        self.assertEqual(labels[:21],[None]*21)
+        for n in range(len(bars)+1):
+            self.assertEqual(tr.labels(bars[:n]),labels[:n])
+        self.assertIsNone(tr.classify(bars[:20]+bars[21:23]))
+        b=bars[21]
+        changed=bars[:21]+[s.Bar(b.t,b.open,150.,90.,b.close)]
+        self.assertEqual(tr.classify(changed),("RANGE_HIGH",8.))
+        self.assertIsNone(tr.classify(bars[:21]+[s.Bar(b.t,b.open,b.high,0.,b.close)]))
+
+    def test_endpoint_and_global_nonoverlap(self):
+        # 34 complete M5 bars, first label i=21, six-bar horizon.
+        minutes=[s.Minute(i*60,101.+6*((i//5)%2),108.,100.,101.+6*((i//5)%2),
+                         i*60000,101.,101.25) for i in range(170)]
+        out=tr.summarize([tr.study(minutes)])
+        self.assertEqual(out["classified_bars"],13)
+        self.assertEqual(out["range_n"],13)
+        self.assertEqual(sum(out["states"][k]["eligible"] for k in tr.EDGES),6)
+        self.assertEqual(out["edge_retained"],1)
+        self.assertEqual(out["states"]["RANGE_HIGH"]["median_width_spread"],32.)
+        extra=minutes+[s.Minute(10200,101.,108.,100.,101.,10200000,101.,101.25)]
+        with_endpoint=tr.summarize([tr.study(extra)])
+        self.assertEqual(sum(with_endpoint["states"][k]["eligible"] for k in tr.EDGES),7)
+        self.assertEqual(with_endpoint["edge_retained"],2)
+        self.assertEqual(with_endpoint["classified_bars"],13)
+        # A missing future minute invalidates every otherwise eligible path here.
+        gap=tr.summarize([tr.study([m for m in minutes if m.t!=8100])])
+        self.assertEqual(gap["edge_retained"],0)
+
+    def test_gates(self):
+        out=tr.report(s.Collector(),{"data_gates":{m:{"pass_gate":False} for m in s.MONTHS}})
+        self.assertEqual(out["status"],"DATA_INADEQUATE")
+        self.assertIsNone(out["pooled"])
+        self.assertFalse(out["returns_calculated"])
+        monthly={m:dict(edge_retained=30,edge_path_fraction=.85) for m in s.MONTHS}
+        pooled={"states":{k:{"retained":30} for k in tr.EDGES}}
+        self.assertTrue(all(tr.checks(monthly,pooled).values()))
+        monthly[s.MONTHS[0]]["edge_retained"]=29
+        self.assertFalse(tr.checks(monthly,pooled)["monthly_edges"])
 
 
 if __name__=="__main__":
