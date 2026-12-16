@@ -348,6 +348,10 @@ def main():
         paths=path_collector.finalize(structure_collector,structural)
         paths.update(source_commit=args.commit,server=args.server,symbol=symbol)
         write_json(args.reports/"entry-path.json",paths)
+        control=entry_path.direction_report(path_collector,paths)
+        control.update(source_commit=args.commit,server=args.server,symbol=symbol)
+        write_json(args.reports/"ema-direction.json",control)
+        print("\n".join(entry_path.direction_lines(control)),flush=True)
         comparison=entry_path.timeframe_comparison(path_collector,structural)
         comparison.update(source_commit=args.commit,server=args.server,symbol=symbol)
         write_json(args.reports/"timeframe-comparison.json",comparison)
@@ -386,6 +390,7 @@ def main():
                  "2021 weeks are samples only. No raw price series, individual strategy signals or event returns were exported."]
         lines+=structure.markdown(structural)
         lines+=entry_path.markdown(paths)
+        lines+=entry_path.direction_lines(control)
         lines+=entry_path.comparison_markdown(comparison)
         lines+=tight_channel.markdown(channel)
         lines+=tight_channel.horizon_markdown(horizons)

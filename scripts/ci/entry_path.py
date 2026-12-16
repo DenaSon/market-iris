@@ -90,7 +90,7 @@ def path_result(side, entry, sl, tp, exit_quotes):
                 mfe_r=max(0.,float(pnl.max())), mae_r=max(0.,-float(pnl.min())))
 
 
-def evaluate_month(minutes, arrays, instrument, seconds=900):
+def evaluate_month(minutes, arrays, instrument, seconds=900, *, reverse=None):
     import numpy as np
     bars, _, partial = structure.complete_bars(minutes, seconds)
     horizon_bars = 7200//seconds
@@ -138,6 +138,12 @@ def evaluate_month(minutes, arrays, instrument, seconds=900):
             result = path_result(f[k],*levels,exit_quotes)
             result["spread_r"] = (ask-bid)/abs(levels[0]-levels[1])
             s["retained"].append(result)
+            if reverse is not None and k == "ema" and seconds == 900:
+                side = -f[k]
+                opposite = stops(side, bid, ask, f["atr"], instrument)
+                quotes = bids if side == 1 else asks
+                reverse.append(None if opposite is None else
+                               path_result(side, *opposite, quotes[a:z+1])["barrier_r"])
             ends[k] = int(times[z])
     return dict(complete_bars=len(bars),partial_buckets=partial,feature_ready=feature_ready,families=studies)
 
@@ -178,6 +184,7 @@ class Collector:
         self.parts = []
         self.studies = {}
         self.m5_studies = {}
+        self.reverse = {}
         self.bad = False
 
     def _finish(self, source):
@@ -186,7 +193,9 @@ class Collector:
         if not self.bad and self.parts:
             import numpy as np
             arrays = tuple(np.concatenate([p[k] for p in self.parts]) for k in range(3))
-            self.studies[self.month] = evaluate_month(source.minutes[self.month],arrays,self.instrument)
+            self.reverse[self.month] = []
+            self.studies[self.month] = evaluate_month(
+                source.minutes[self.month], arrays, self.instrument, reverse=self.reverse[self.month])
             self.m5_studies[self.month] = evaluate_month(source.minutes[self.month],arrays,self.instrument,300)
         self.parts = []
         self.bad = False
@@ -293,3 +302,53 @@ def comparison_markdown(result):
         for k,r in v.items():
             lines.append(f"| {chart}/{k} | {r['detected']} | {r['admissible']} | {r['retained']} | {fmt(r['mean_barrier_r'])} | {fmt(r['mean_horizon_r'])} | {fmt(r['mean_spread_r'])} | {result['decisions'][k]['verdict']} |")
     return lines+["","No actual fills, independent OOS or strategy approval; full monthly aggregate results in timeframe-comparison.json."]
+
+
+def direction_report(collector, paths):
+    """Observed M15 only. One paired contrast per retained crossover."""
+    report = dict(schema=1, observed_development_only=True, actual_trades=False,
+                  automatic_promotion=False, status="INCONCLUSIVE", reason="data_gate")
+    if paths["status"] != "DESCRIPTIVE_COMPLETE":
+        return report
+    monthly = {}
+    all_pairs = []
+    for month in structure.MONTHS:
+        rows = collector.studies[month]["families"]["ema"]["retained"]
+        reverse = collector.reverse[month]
+        if not rows or len(rows) != len(reverse) or any(v is None for v in reverse):
+            return dict(report, reason="empty_or_unmatched", month=month)
+        pairs = [(r["barrier_r"], v) for r, v in zip(rows, reverse)]
+        if not all(math.isfinite(x) for pair in pairs for x in pair):
+            return dict(report, reason="nonfinite", month=month)
+        monthly[month] = direction_stats(pairs)
+        all_pairs.extend(pairs)
+    pooled = direction_stats(all_pairs)
+    report.update(monthly=monthly, pooled=pooled)
+    if pooled["n"] != 133 or round(pooled["ema"], 5) != .10793:
+        return dict(report, reason="baseline_changed")
+    positives = sum(m["edge"] > 0 for m in monthly.values())
+    lead = pooled["edge"] > 0 and positives >= 3 and pooled["after_005"]["ema"] > 0
+    return dict(report, status="DIRECTION_LEAD_ONLY" if lead else "DO_NOT_ADVANCE",
+                positive_months=positives, reason=None)
+
+
+def direction_stats(pairs):
+    ema = fmean(a for a, b in pairs)
+    reverse = fmean(b for a, b in pairs)
+    means = dict(ema=ema, reverse=reverse, coin=(ema + reverse) / 2)
+    return dict(**means, n=len(pairs), edge=(ema - reverse) / 2,
+                after_005={k:v-.05 for k,v in means.items()},
+                after_010={k:v-.10 for k,v in means.items()})
+
+
+def direction_lines(report):
+    lines = ["", "### EMA direction vs fair coin (observed M15, quote R only)",
+             "Same timestamps, spread included. Extra cost scenarios are illustrative.",
+             report["status"] + " " + (report["reason"] or "")]
+    if "monthly" in report:
+        lines += ["", "|Month|N|EMA|Reverse|Fair coin|Edge|EMA less .05|EMA less .10|",
+                  "|---|---:|---:|---:|---:|---:|---:|---:|"]
+        for m, r in dict(report["monthly"], pooled=report["pooled"]).items():
+            lines.append(f"|{m}|{r['n']}|{r['ema']:.5f}|{r['reverse']:.5f}|{r['coin']:.5f}|"
+                         f"{r['edge']:.5f}|{r['after_005']['ema']:.5f}|{r['after_010']['ema']:.5f}|")
+    return lines
