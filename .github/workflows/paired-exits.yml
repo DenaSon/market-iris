@@ -1,0 +1,62 @@
+name: MarketIris paired EMA exits 09A
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - '.github/workflows/paired-exits.yml'
+      - 'scripts/ci/paired_exits.py'
+      - 'scripts/ci/test_paired_exits.py'
+  schedule:
+    - cron: '37 5 17 2 *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: paired-exits-09a-${{ github.event_name == 'pull_request' && github.ref || 'final' }}
+  cancel-in-progress: false
+
+jobs:
+  screen:
+    if: github.repository == 'DenaSon/market-iris' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out test revision or locked scorer
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.sha || '47af8843a1d39a5e6301372e6494eea636c5e4b7' }}
+          persist-credentials: false
+      - name: Check fixed calendar
+        id: window
+        shell: bash
+        run: |
+          echo 'score=false' >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then exit 0; fi
+          now=$(date -u +%Y%m%d%H)
+          if (( now < 2027021701 || now >= 2027031500 )); then
+            echo "Outside 09A evaluation period"
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then exit 1; fi
+            exit 0
+          fi
+          echo 'score=true' >> "$GITHUB_OUTPUT"
+      - name: Run offline fixtures with native array support
+        if: github.event_name == 'pull_request' || steps.window.outputs.score == 'true'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/paired"
+          "$RUNNER_TEMP/paired/bin/python" -m pip install --only-binary=:all: numpy==2.2.6
+          "$RUNNER_TEMP/paired/bin/python" -B -m unittest discover -s scripts/ci -p 'test_paired_exits.py' -v
+      - name: Verify the full archive and evaluate the frozen rule
+        if: steps.window.outputs.score == 'true' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/paired/bin/python" -B scripts/ci/paired_exits.py'
+      - name: Publish only aggregate evidence and provenance
+        if: success() && steps.window.outputs.score == 'true' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: marketiris-09a-paired-exits
+          path: paired-exits.json
+          if-no-files-found: error
+          retention-days: 90
