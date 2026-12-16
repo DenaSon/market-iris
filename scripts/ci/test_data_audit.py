@@ -268,6 +268,40 @@ class EntryPathTests(unittest.TestCase):
         self.assertFalse(result["actual_trades"])
 
 
+class DirectionTests(unittest.TestCase):
+    def setUp(self):
+        self.paths = dict(status="DESCRIPTIVE_COMPLETE")
+        self.c = SimpleNamespace(studies={}, reverse={})
+        for month, n in zip(s.MONTHS, (34, 33, 37, 29)):
+            rows = [dict(barrier_r=.10793) for _ in range(n)]
+            self.c.studies[month] = dict(families=dict(ema=dict(retained=rows)))
+            self.c.reverse[month] = [0.] * n
+
+    def test_exact_coin_weighted_by_paths(self):
+        self.c.reverse[s.MONTHS[0]] = [.2] * 34
+        r = ep.direction_report(self.c, self.paths)
+        self.assertEqual(r["status"], "DIRECTION_LEAD_ONLY")
+        self.assertEqual(r["positive_months"], 3)
+        self.assertAlmostEqual(r["pooled"]["coin"], (.10793 + .2*34/133)/2)
+        self.assertAlmostEqual(r["pooled"]["after_010"]["ema"], .00793)
+        self.assertIn("|pooled|133|", ep.direction_lines(r)[-1])
+
+    def test_two_positive_months_do_not_advance(self):
+        for m in s.MONTHS[:2]:
+            self.c.reverse[m] = [.11] * len(self.c.reverse[m])
+        r = ep.direction_report(self.c, self.paths)
+        self.assertGreater(r["pooled"]["edge"], 0)
+        self.assertEqual(r["status"], "DO_NOT_ADVANCE")
+
+    def test_incomplete_or_changed(self):
+        self.assertEqual(ep.direction_report(None, dict(status="DATA_INADEQUATE"))["status"], "INCONCLUSIVE")
+        self.c.reverse[s.MONTHS[0]][0] = None
+        self.assertEqual(ep.direction_report(self.c, self.paths)["reason"], "empty_or_unmatched")
+        self.c.reverse[s.MONTHS[0]][0] = 0.
+        self.c.studies[s.MONTHS[0]]["families"]["ema"]["retained"][0]["barrier_r"] = 1.
+        self.assertEqual(ep.direction_report(self.c, self.paths)["reason"], "baseline_changed")
+
+
 class TimeframeComparisonTests(unittest.TestCase):
     def test_complete_m5_buckets_and_gap(self):
         minutes=[s.Minute(i*60,100.,101.+i,99.,100.+i,i*60000,100.,100.1)
@@ -308,7 +342,13 @@ class TimeframeComparisonTests(unittest.TestCase):
                 self.assertEqual(interval,seconds)
                 return dict(pullback=1,ema=1,atr=1.) if i==106 else None
             with patch.object(ep,"signal",side_effect=fixture):
-                out=ep.evaluate_month(minutes,(times,bid,ask),instrument,seconds)
+                reverse = []
+                out=ep.evaluate_month(minutes,(times,bid,ask),instrument,seconds,reverse=reverse)
+                if seconds == 900:
+                    self.assertAlmostEqual(reverse[0], -.55)
+                    self.assertEqual(len(reverse), 1)
+                else:
+                    self.assertEqual(reverse, [])
             rows=out["families"]["pullback"]["retained"]
             self.assertEqual(len(rows),1)
             self.assertEqual(rows[0]["outcome"],"TIMEOUT")
