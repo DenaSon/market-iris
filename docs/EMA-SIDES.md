@@ -1,0 +1,9 @@
+# EMA buy and sell attribution on observed M15 gold
+
+Freeze before computing the split. [Direction control](EMA-DIRECTION.md) found +0.10793 R across 133 retained paths and +0.05793 R with a hypothetical .05 R extra cost. November was influential. Does one signal side account for all positive net contribution while the other is nonpositive?
+
+This is a partition of the same August through November 2026 XAUUSD_o development paths, not a fresh evaluation. Keep EMA 9/21 entries, spread, original nonoverlap across both directions, side-specific bid/ask, barriers, timeout and ordering. No refitting, skipped-side replacement, additional trades, execution or use of 09A. No later side-only backtest is implied. Full future path availability and prior October coverage and November sample limitations remain.
+
+Primary metric is sum of quote R minus .05 R per retained path by original side. Classify as BOTH_POSITIVE, BUY_ONLY_POSITIVE, SELL_ONLY_POSITIVE or NEITHER_POSITIVE by strict positivity. These labels describe contributions only. Return INCONCLUSIVE on failed direction data checks, missing/invalid side, empty monthly side, or baseline drift (monthly counts and five-decimal EMA means from #43). Reconcile both sides to pooled totals. Do not select or disable a side from these data.
+
+Report monthly, pooled and excluding each month for both sides and combined. Include spread-only, additional .05 R and .10 R scenarios. Show count, sum, mean, win fraction over all paths, mean win, signed mean loss, gain/loss ratio (null without losses), longest consecutive negative run in chronological subsequence. Zero breaks streaks. Concatenate observed months in order. Report sensitivity to dropping November and positive month counts. Missing evidence stays inconclusive. No account returns, significance, or acceptance claim. Retain unfavorable outcomes in the audit artifact.
