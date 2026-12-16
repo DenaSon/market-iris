@@ -33,14 +33,23 @@ def locate(day):
     item = page["artifacts"][0]
     if item["expired"] or item["name"] != name:
         raise ValueError(f"{day}: invalid archive identity")
-    run = api(f"runs/{int(item['workflow_run']['id'])}")
+    run = item["workflow_run"]
+    return dict(artifact=int(item["id"]), run_id=str(int(run["id"])), source_commit=run["head_sha"])
+
+
+def producing_attempt(day, source, attempt):
+    # A later rerun can skip an existing archive. Check the original producer.
+    if not isinstance(attempt, str) or not attempt.isascii() or not attempt.isdecimal() or int(attempt) < 1:
+        raise ValueError(f"{day}: invalid attempt")
+    run = api(f"runs/{int(source['run_id'])}/attempts/{int(attempt)}")
     if not (run["path"] == ".github/workflows/prospective-daily.yml"
             and run["head_branch"] == "master" and run["conclusion"] == "success"
             and run["event"] in ("schedule", "workflow_dispatch")
-            and run["repository"]["full_name"] == REPO):
+            and run["repository"]["full_name"] == REPO
+            and str(run["id"]) == source["run_id"] and str(run["run_attempt"]) == attempt
+            and run["head_sha"] == source["source_commit"]):
         raise ValueError(f"{day}: invalid collection run")
-    return dict(artifact=int(item["id"]), run_id=str(run["id"]),
-                run_attempt=str(run["run_attempt"]), source_commit=run["head_sha"])
+    return attempt
 
 
 def load_day(day, source):
@@ -55,10 +64,11 @@ def load_day(day, source):
                     window_start=batch.START.isoformat(), window_end_exclusive=batch.END.isoformat(),
                     symbol="XAUUSD_o", chart_mode="bid", point=.01, smoke=False,
                     source_kind="native_history_retrieved_after_close", live_observation=False,
-                    run_id=source["run_id"], run_attempt=source["run_attempt"],
+                    run_id=source["run_id"],
                     source_commit=source["source_commit"], native_sha256=hashlib.sha256(payload).hexdigest())
     if any(manifest.get(k) != v for k, v in expected.items()):
         raise ValueError(f"{day}: manifest or digest mismatch")
+    source["run_attempt"] = producing_attempt(day, source, manifest["run_attempt"])
     batch.allowed_day(day, datetime.fromisoformat(manifest["captured_utc"]))
     with np.load(io.BytesIO(payload), allow_pickle=False) as data:
         rates, ticks = data["rates"], data["ticks"]

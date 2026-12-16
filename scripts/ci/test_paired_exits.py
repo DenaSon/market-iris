@@ -39,10 +39,24 @@ class PairedTests(unittest.TestCase):
         with patch.object(p, "api", return_value={"total_count": 2}):
             with self.assertRaisesRegex(ValueError, "ambiguous"):
                 p.locate(p.DAYS[0])
-        item = dict(expired=False, name=f"marketiris-native-{p.DAYS[0]}", workflow_run=dict(id=1))
-        with patch.object(p, "api", side_effect=[dict(total_count=1, artifacts=[item]), dict(path="other")]):
+        with patch.object(p, "api", return_value=dict(path="other")):
             with self.assertRaisesRegex(ValueError, "collection run"):
-                p.locate(p.DAYS[0])
+                p.producing_attempt(p.DAYS[0], {"run_id":"1"}, "1")
+
+    def test_original_attempt_survives_skipped_rerun(self):
+        day = p.DAYS[0]
+        run = dict(path=".github/workflows/prospective-daily.yml", id=5, head_sha="a"*40,
+                   head_branch="master", event="schedule", conclusion="success",
+                   repository=dict(full_name=p.REPO), run_attempt=1)
+        item = dict(id=12, expired=False, name=f"marketiris-native-{day}",
+                    workflow_run=dict(run, run_attempt=2))
+        with patch.object(p, "api", side_effect=[dict(total_count=1, artifacts=[item]), run]) as api:
+            source = p.locate(day)
+            self.assertEqual(p.producing_attempt(day, source, "1"), "1")
+            api.assert_called_with("runs/5/attempts/1")
+        for changed in (dict(conclusion="failure"), dict(run_attempt=2), dict(head_sha="b"*40)):
+            with patch.object(p, "api", return_value=dict(run, **changed)), self.assertRaises(ValueError):
+                p.producing_attempt(day, source, "1")
 
     def test_allowance_weighting_and_nonpromotion(self):
         studies = valid()
@@ -95,6 +109,9 @@ class PairedTests(unittest.TestCase):
                     for f in root.iterdir():
                         archive.write(f, f.name)
                 return buf.getvalue()
+            attempt = patch.object(p, "producing_attempt", return_value="1")
+            attempt.start()
+            self.addCleanup(attempt.stop)
             with patch.object(p, "api", return_value=pack()):
                 self.assertEqual(len(p.load_day(day, source)[0]), 1)
                 with self.assertRaisesRegex(ValueError, "manifest"):
