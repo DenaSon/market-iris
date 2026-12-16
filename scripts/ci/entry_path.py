@@ -140,6 +140,7 @@ def evaluate_month(minutes, arrays, instrument, seconds=900, *, reverse=None):
             s["retained"].append(result)
             if reverse is not None and k == "ema" and seconds == 900:
                 result["ema_side"] = f[k]
+                result["entry_msc"] = int(times[a])
                 side = -f[k]
                 opposite = stops(side, bid, ask, f["atr"], instrument)
                 quotes = bids if side == 1 else asks
