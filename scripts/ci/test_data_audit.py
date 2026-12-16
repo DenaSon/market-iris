@@ -304,6 +304,19 @@ class EntrySessionTests(unittest.TestCase):
             self.assertEqual(p["omitted"]["overlap"],p["groups"]["asia"])
         self.assertIn("|primary|overlap|65|", "\n".join(ema_sessions.lines(r)))
 
+    def test_monthly_scenarios_preserve_nonlinear_metrics(self):
+        r = ema_sessions.report(self.c, self.sides)
+        lines = "\n".join(ema_sessions.lines(r))
+        for m, scenarios in r["monthly"].items():
+            for key, cost in ema_sides.COSTS.items():
+                values = [row["barrier_r"]-cost for row in
+                          self.c.studies[m]["families"]["ema"]["retained"][::2]]
+                self.assertEqual(scenarios[key]["groups"]["asia"], ema_sides.metrics(values))
+                self.assertIn(f"|{m} {key}|asia|", lines)
+        sept = r["monthly"]["2026-09"]
+        self.assertEqual(sept["spread_only"]["groups"]["asia"]["win_rate"], 1.)
+        self.assertEqual(sept["stress"]["groups"]["asia"]["win_rate"], 0.)
+
     def test_incomplete_or_unordered(self):
         self.assertEqual(ema_sessions.report(None,dict(status="INCONCLUSIVE"))["reason"],"side_gate")
         rows = self.c.studies["2026-08"]["families"]["ema"]["retained"]
@@ -314,9 +327,10 @@ class EntrySessionTests(unittest.TestCase):
 
     def test_small_group_and_negative_contrast(self):
         r = ema_sessions.report(self.c, self.sides)
-        args = (r["pooled"]["primary"], r["monthly"], -0.1, r["omit_month_contrast_r"])
+        primary = {m: d["primary"] for m,d in r["monthly"].items()}
+        args = (r["pooled"]["primary"], primary, -0.1, r["omit_month_contrast_r"])
         self.assertEqual(ema_sessions.decision(*args), "DO_NOT_ADVANCE")
-        r["monthly"]["2026-11"]["groups"]["overlap"]["n"] = 2
+        primary["2026-11"]["groups"]["overlap"]["n"] = 2
         self.assertEqual(ema_sessions.decision(*args), "INCONCLUSIVE")
 
     def test_changed_baseline(self):
