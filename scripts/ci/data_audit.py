@@ -12,6 +12,7 @@ from pathlib import Path
 import market_structure as structure
 import entry_path as entry_path
 import ema_sides
+import ema_sessions
 import tight_channel as tight_channel
 import channel_direction as channel_direction
 import trading_range as trading_range
@@ -357,6 +358,10 @@ def main():
         sides.update(source_commit=args.commit,server=args.server,symbol=symbol)
         write_json(args.reports/"ema-sides.json",sides)
         print("\n".join(ema_sides.lines(sides)),flush=True)
+        sessions=ema_sessions.report(path_collector,sides)
+        sessions.update(source_commit=args.commit,server=args.server,symbol=symbol)
+        write_json(args.reports/"ema-sessions.json",sessions)
+        print("\n".join(ema_sessions.lines(sessions)),flush=True)
         comparison=entry_path.timeframe_comparison(path_collector,structural)
         comparison.update(source_commit=args.commit,server=args.server,symbol=symbol)
         write_json(args.reports/"timeframe-comparison.json",comparison)
@@ -397,6 +402,7 @@ def main():
         lines+=entry_path.markdown(paths)
         lines+=entry_path.direction_lines(control)
         lines+=ema_sides.lines(sides)
+        lines+=ema_sessions.lines(sessions)
         lines+=entry_path.comparison_markdown(comparison)
         lines+=tight_channel.markdown(channel)
         lines+=tight_channel.horizon_markdown(horizons)
