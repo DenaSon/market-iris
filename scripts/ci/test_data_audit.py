@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import data_audit as a
 import market_structure as s
 import entry_path as ep
+import ema_sides
 import tight_channel as tc
 import channel_direction as cd
 import trading_range as tr
@@ -268,6 +269,57 @@ class EntryPathTests(unittest.TestCase):
         self.assertFalse(result["actual_trades"])
 
 
+class SideAttributionTests(unittest.TestCase):
+    def setUp(self):
+        self.control = dict(status="DIRECTION_LEAD_ONLY")
+        self.c = SimpleNamespace(studies={})
+        for month, (count, mean) in ema_sides.BASELINE.items():
+            rows = [dict(ema_side=1 if i%2 else -1, barrier_r=mean) for i in range(count)]
+            self.c.studies[month] = dict(families=dict(ema=dict(retained=rows)))
+
+    def test_metrics_and_flat_resets(self):
+        r = ema_sides.metrics([-1., -2., 0., -1., 2., 4.])
+        self.assertEqual(r["max_consecutive_losses"], 2)
+        self.assertAlmostEqual(r["profit_factor"], 1.5)
+        self.assertAlmostEqual(r["win_rate"], 1/3)
+        self.assertEqual(r["mean_win_r"], 3)
+        self.assertAlmostEqual(r["mean_loss_r"], -4/3)
+        self.assertIsNone(ema_sides.metrics([1.])["profit_factor"])
+        self.assertIsNone(ema_sides.metrics([-1.])["mean_win_r"])
+
+    def test_sum_and_omissions(self):
+        r = ema_sides.report(self.c, self.control)
+        self.assertEqual(r["status"], "BOTH_POSITIVE")
+        self.assertEqual(r["positive_months"]["buy"], 3)
+        self.assertEqual(r["excluding"]["2026-11"]["primary"]["combined"]["n"], 104)
+        for label, cost in ema_sides.COSTS.items():
+            d = r["pooled"][label]
+            self.assertEqual(d["combined"]["n"], 133)
+            self.assertAlmostEqual(d["buy"]["sum_r"]+d["sell"]["sum_r"],
+                                   sum(n*(v-cost) for n,v in ema_sides.BASELINE.values()))
+        self.assertIn("|primary|sell|", "\n".join(ema_sides.lines(r)))
+        json.dumps(r, allow_nan=False)
+
+    def test_original_side_and_month_order(self):
+        for study in self.c.studies.values():
+            rows = study["families"]["ema"]["retained"]
+            for i in range(1,len(rows),2):
+                rows[i]["barrier_r"] -= .5
+                rows[i-1]["barrier_r"] += .5
+        r = ema_sides.report(self.c, self.control)
+        self.assertEqual(r["status"], "SELL_ONLY_POSITIVE")
+        buy = r["pooled"]["primary"]["buy"]
+        self.assertEqual(buy["max_consecutive_losses"], buy["n"])
+
+    def test_missing_side_drift_and_gate(self):
+        self.assertEqual(ema_sides.report(None, dict(status="INCONCLUSIVE"))["reason"], "direction_gate")
+        rows = self.c.studies["2026-08"]["families"]["ema"]["retained"]
+        del rows[0]["ema_side"]
+        self.assertEqual(ema_sides.report(self.c, self.control)["reason"], "invalid_or_empty_side")
+        rows.pop()
+        self.assertEqual(ema_sides.report(self.c, self.control)["reason"], "baseline_changed")
+
+
 class DirectionTests(unittest.TestCase):
     def setUp(self):
         self.paths = dict(status="DESCRIPTIVE_COMPLETE")
@@ -345,6 +397,7 @@ class TimeframeComparisonTests(unittest.TestCase):
                 reverse = []
                 out=ep.evaluate_month(minutes,(times,bid,ask),instrument,seconds,reverse=reverse)
                 if seconds == 900:
+                    self.assertEqual(out["families"]["ema"]["retained"][0]["ema_side"], 1)
                     self.assertAlmostEqual(reverse[0], -.55)
                     self.assertEqual(len(reverse), 1)
                 else:
