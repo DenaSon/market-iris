@@ -26,7 +26,7 @@ jobs:
       - name: Check out test revision or locked scorer
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.sha || '47af8843a1d39a5e6301372e6494eea636c5e4b7' }}
+          ref: ${{ github.event_name == 'pull_request' && github.sha || '6f832de082605aa82575b4138843ce4bc8e41ab1' }}
           persist-credentials: false
       - name: Check fixed calendar
         id: window
