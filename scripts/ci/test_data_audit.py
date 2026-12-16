@@ -10,6 +10,7 @@ import market_structure as s
 import entry_path as ep
 import ema_sides
 import ema_sessions
+import ema_replay as replay
 import tight_channel as tc
 import channel_direction as cd
 import trading_range as tr
@@ -268,6 +269,101 @@ class EntryPathTests(unittest.TestCase):
         self.assertEqual(result["status"],"DATA_INADEQUATE")
         self.assertIsNone(result["pooled"])
         self.assertFalse(result["actual_trades"])
+
+
+@unittest.skipUnless(importlib.util.find_spec("numpy"), "native replay requires numpy")
+class ReplayTests(unittest.TestCase):
+    def setUp(self):
+        from datetime import datetime, timezone
+        self.t = int(datetime(2026, 8, 3, 12, tzinfo=timezone.utc).timestamp()*1000)
+        self.inst = dict(point=.01, tick_size=.01, digits=2, min_distance=0.)
+
+    def ticks(self, times, bids):
+        import numpy as np
+        b = np.array(bids, dtype=float)
+        return np.array(times,dtype=np.int64), b, b+.25
+
+    def test_long_target_cap_and_intratrade_drawdown(self):
+        book = replay.Ledger(True)
+        book.enter(self.t,self.t,100.,100.25,1,1.,self.inst)
+        arrays = self.ticks([self.t+i for i in range(5)], [100.,102.25,98.5,105.,90.])
+        book.advance(arrays,0,5)
+        self.assertEqual(book.trades,[("2026-08",2.)])
+        main = book.summary()["scenarios"]["primary"]
+        self.assertAlmostEqual(main["return_pct"], .4875)
+        self.assertAlmostEqual(main["max_drawdown_pct"], 100*.25*1.875/(100+.25*.95))
+        self.assertEqual(len(main["daily_equity"]),122)
+        self.assertEqual(main["daily_equity"]["2026-08-02"],100.)
+        self.assertAlmostEqual(main["daily_equity"]["2026-11-30"],100.4875)
+        self.assertEqual(book.counts["target"],1)
+        book.enter(self.t+900000,self.t+900000,100.,100.25,-1,1.,self.inst)
+        self.assertEqual(book.counts["reserved"],1)
+
+    def test_short_gap_stop_uses_ask_not_stop_price(self):
+        book = replay.Ledger(False)
+        book.enter(self.t,self.t,100.,100.25,-1,1.,self.inst)
+        arrays = self.ticks([self.t,self.t+61000,self.t+61001],[100.,103.,95.])
+        book.advance(arrays,0,3)
+        self.assertEqual(book.trades,[("2026-08",-1.625)])
+        self.assertEqual(book.counts["gaps_over_60s"],1)
+        self.assertEqual(book.counts["stop"],1)
+
+    def test_unresolved_and_delayed_timeout_across_months(self):
+        from datetime import datetime, timezone
+        t = int(datetime(2026,8,31,23,tzinfo=timezone.utc).timestamp()*1000)
+        book = replay.Ledger(False)
+        book.enter(t,t,100.,100.25,1,1.,self.inst)
+        book.advance(self.ticks([t],[100.]),0,1)
+        self.assertTrue(book.summary()["unfinished"])
+        self.assertEqual(replay.decision({"all_hours":book.summary()})["reason"],"open_position")
+        book.advance(self.ticks([t+7200100,t+7200200],[101.25,110.]),0,2)
+        self.assertEqual(book.trades,[("2026-08",.5)])
+        self.assertEqual(book.counts["timeout"],1)
+        self.assertEqual(book.counts["late_exit"],1)
+        levels = book.summary()["scenarios"]["primary"]["daily_equity"]
+        self.assertAlmostEqual(levels["2026-08-31"],100-.25*.175)
+        self.assertAlmostEqual(levels["2026-09-01"],100+.25*.45)
+
+    def test_filter_before_reservation_and_no_future_bar_requirement(self):
+        from unittest.mock import patch
+        run = replay.Replay()
+        t = self.t
+        bars = [s.Bar((t-offset)//1000,100.,101.,99.,100.) for offset in (1800000,900000,0)]
+        arrays = self.ticks([t-900000,t,t+900000,t+7200000],[100.,100.,99.,101.])
+        with patch.object(s,"complete_bars",return_value=(bars,{},0)), \
+             patch.object(ep,"signal",return_value=dict(ema=1,atr=1.)):
+            run.month("2026-08",[],arrays,self.inst)
+        self.assertEqual(run.books["all_hours"].counts["reserved"],2)
+        b = run.books["overlap"]
+        self.assertEqual(b.counts["reserved"],1)
+        self.assertEqual(b.counts["session_blocked"],1)
+        self.assertEqual(b.trades,[("2026-08",.375)])
+        self.assertEqual(run.report({})["reason"],"data_gate")
+
+    def test_spread_and_quote_deadline(self):
+        from unittest.mock import patch
+        run = replay.Replay()
+        bars = [s.Bar(self.t//1000+i*900,100.,101.,99.,100.) for i in range(2)]
+        arrays = self.ticks([self.t+960000,self.t+1800000],[100.,100.])
+        arrays[2][1] = 100.31
+        with patch.object(s,"complete_bars",return_value=(bars,{},0)), \
+             patch.object(ep,"signal",return_value=dict(ema=1,atr=1.)):
+            run.month("2026-08",[],arrays,self.inst)
+        self.assertEqual(run.missing,1)
+        self.assertEqual(run.books["overlap"].counts["spread_blocked"],1)
+
+    def test_decision_is_conjunctive(self):
+        from copy import deepcopy
+        main = dict(total=dict(n=32,profit_factor=1.31,mean_r=.1,sum_r=3.2),
+                    monthly={m:dict(n=8,sum_r=.8) for m in s.MONTHS},sharpe=1.,max_drawdown_pct=2.)
+        candidate = dict(unfinished=False,scenarios=dict(primary=main,stress=dict(total=dict(sum_r=1.6))))
+        books = dict(overlap=candidate,all_hours=deepcopy(candidate))
+        books["all_hours"]["scenarios"]["primary"]["total"]["mean_r"] = .01
+        self.assertEqual(replay.decision(books)["status"],"REPLAY_LEAD_ONLY")
+        main["total"]["profit_factor"] = 1.29
+        self.assertEqual(replay.decision(books)["status"],"DO_NOT_ADVANCE")
+        main["monthly"]["2026-08"]["n"] = 4
+        self.assertEqual(replay.decision(books)["status"],"INCONCLUSIVE")
 
 
 class EntrySessionTests(unittest.TestCase):
