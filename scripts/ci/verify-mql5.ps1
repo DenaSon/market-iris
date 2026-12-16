@@ -80,6 +80,10 @@ try {
     # Fresh isolated runtime. No account credentials or secrets are supplied.
     $marker = Join-Path $mql 'Files/marketiris-test-result.txt'
     Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+    $parity = Join-Path $PSScriptRoot 'signal_parity.py'
+    $files = Join-Path $mql 'Files'
+    & py -3.12 -B $parity prepare $files
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to prepare synthetic parity inputs' }
     $ini = Join-Path $portable 'marketiris-ci.ini'
     @'
 [Common]
@@ -104,6 +108,8 @@ ShutdownTerminal=1
     $result = (Get-Content -LiteralPath $marker -Raw).Trim()
     Write-Host $result
     if ($result -ne 'SUMMARY total=112 failed=0') { throw "Native test failed or incomplete: $result" }
+    & py -3.12 -B $parity check $files --report (Join-Path $reports 'signal-parity.json')
+    if ($LASTEXITCODE -ne 0) { throw 'Synthetic M15 decision comparison failed' }
     Write-Host 'VERIFY PASS: both compilations and 112 native assertions.'
 } finally {
     if ($null -ne $terminal -and -not $terminal.HasExited) {

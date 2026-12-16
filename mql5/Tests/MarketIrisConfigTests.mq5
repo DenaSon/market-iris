@@ -283,6 +283,70 @@ void MI_TestBreakout(int &failures)
    MI_Expect(MI_ContextAllowsEntry(signal,true),"disabled_filter_does_not_change_base",failures);
 }
 
+// CI-only synthetic fixtures. Standalone configuration tests need no input file.
+bool MI_ExportSignalParity()
+{
+   SMarketIrisConfig config;
+   SMIRiskConfig risk;
+   string reason;
+   if(!MI_LoadConfig("TEST", PERIOD_M15, PERIOD_CURRENT, false, config, reason) ||
+      !MI_LoadRiskConfig(risk, reason) || MI_RequiredBars(config) != 107)
+      return false;
+   int source = FileOpen("marketiris-parity-bars.csv", FILE_READ|FILE_CSV|FILE_ANSI, ',');
+   if(source == INVALID_HANDLE)
+      return false;
+   int target = FileOpen("marketiris-parity-native.csv", FILE_WRITE|FILE_CSV|FILE_ANSI, ',');
+   if(target == INVALID_HANDLE)
+   {
+      FileClose(source);
+      return false;
+   }
+   MqlRates bars[], rates[];
+   bool ok = ArrayResize(bars, 320) == 320 && ArrayResize(rates, 107) == 107;
+   for(int block=0; block<2 && ok; block++)
+   {
+      for(int i=0; i<320 && ok; i++)
+      {
+         if(FileIsEnding(source))
+         {
+            ok = false;
+            break;
+         }
+         bars[i].time = (datetime)(long)FileReadNumber(source);
+         const double cents = FileReadNumber(source);
+         bars[i].open = cents/100.0;
+         bars[i].close = bars[i].open;
+         bars[i].high = FileReadNumber(source)/100.0;
+         bars[i].low = FileReadNumber(source)/100.0;
+         if(i < 106)
+            continue;
+         SMarketIrisSignal signal;
+         if(ArrayCopy(rates, bars, 0, i-106, 107) != 107 ||
+            !MI_EvaluateEmaCross(config, rates, signal, reason))
+         {
+            ok = false;
+            break;
+         }
+         double entry=0.0, sl=0.0, tp=0.0;
+         const int side = (signal.action == MI_SIGNAL_BUY ? 1 : (signal.action == MI_SIGNAL_SELL ? -1 : 0));
+         if(side != 0 && !MI_BuildStops(signal.action, bars[i].close, (cents+15.0)/100.0,
+                                        signal.atr, 0.01, 2, 0.0, risk, entry, sl, tp))
+         {
+            ok = false;
+            break;
+         }
+         if(FileWrite(target, block, i, (long)signal.bar_time, side,
+                      DoubleToString(signal.fast_ema,12), DoubleToString(signal.slow_ema,12),
+                      DoubleToString(signal.atr,12), DoubleToString(entry,2),
+                      DoubleToString(sl,2), DoubleToString(tp,2)) == 0)
+            ok = false;
+      }
+   }
+   FileClose(source);
+   FileClose(target);
+   return ok;
+}
+
 void OnStart()
 {
    int failures = 0;
@@ -335,6 +399,11 @@ void OnStart()
    MI_Expect(MI_AdxStrengthPass(true,60.0) && !MI_AdxStrengthPass(true,101.0),"adx_valid_range",failures);
    MI_Expect(!mi_context_adx_filter,"adx_disabled_outside_research",failures);
 
+   if(FileIsExist("marketiris-parity-bars.csv") && !MI_ExportSignalParity())
+   {
+      Print("[MarketIrisTest] ERROR synthetic parity export failed");
+      return;
+   }
    string summary = StringFormat("SUMMARY total=112 failed=%d", failures);
    Print("[MarketIrisTest] ", summary);
    int handle = FileOpen("marketiris-test-result.txt", FILE_WRITE | FILE_TXT | FILE_ANSI);
