@@ -81,12 +81,15 @@ def report(collector, sides):
         expected = sides["pooled"][key]["combined"]
         if stats["total"] != expected:
             return dict(out, reason="baseline_changed")
-    monthly = {m: dict(partition(series, COSTS["primary"]), contrast_r=contrast(series))
-               for m,series in rows.items()}
+    monthly = {m: {key: partition(series, cost) for key, cost in COSTS.items()}
+               for m, series in rows.items()}
+    for month, series in rows.items():
+        monthly[month]["primary"]["contrast_r"] = contrast(series)
     without = {m: contrast([r for k,series in rows.items() if k != m for r in series])
                for m in rows}
     delta = contrast(flat)
-    status = decision(pooled["primary"], monthly, delta, without)
+    primary = {m: d["primary"] for m, d in monthly.items()}
+    status = decision(pooled["primary"], primary, delta, without)
     return dict(out, status=status, reason="sample_floor" if status == "INCONCLUSIVE" else None,
                 pooled=pooled, monthly=monthly, contrast_r=delta, omit_month_contrast_r=without)
 
@@ -99,14 +102,17 @@ def lines(out):
     if "pooled" not in out:
         return result
     result += ["Overlap minus rest R: " + fmt(out["contrast_r"]),
-               "Monthly contrasts: " + " ".join(m+"="+fmt(d["contrast_r"]) for m,d in out["monthly"].items()),
+               "Monthly contrasts: " + " ".join(m+"="+fmt(d["primary"]["contrast_r"]) for m,d in out["monthly"].items()),
                "Omit month contrasts: " + " ".join(m+"="+fmt(v) for m,v in out["omit_month_contrast_r"].items()),
-               "Monthly rows use primary costs (.05 R extra), stress uses .10 R extra.",
+               "Primary adds .05 R, stress adds .10 R. Monthly omissions use primary costs.",
                "", "|Period|Window|N|Sum R|Mean R|Win %|PF|Loss streak|",
                "|---|---|---:|---:|---:|---:|---:|---:|"]
-    for period, group in {**out["monthly"], **out["pooled"]}.items():
+    monthly = {m+" "+key: group for m, scenarios in out["monthly"].items()
+               for key, group in scenarios.items()}
+    for period, group in {**monthly, **out["pooled"]}.items():
         stats = {"all": group["total"], **group["groups"]}
-        stats.update({"omit " + k: v for k,v in group["omitted"].items()})
+        if period in out["pooled"] or period.endswith(" primary"):
+            stats.update({"omit " + k: v for k,v in group["omitted"].items()})
         for label, item in stats.items():
             prefix = f"|{period}|{label}|"
             if not item:
