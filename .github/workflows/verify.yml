@@ -216,6 +216,25 @@ jobs:
           CI_PR_BASE: ${{ github.event.pull_request.base.sha || '' }}
           CI_PR_HEAD: ${{ github.event.pull_request.head.sha || '' }}
         run: python3 -B scripts/ci/ci_policy.py gate
+      - name: Collect matching strategy lab inputs
+        if: success() && needs.gold.result == 'success' && needs.adx.result == 'success' && needs.breakout.result == 'success' && needs.pullback.result == 'success' && needs.data_audit.result == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: 'mql5-{gold-research,adx-research,breakout-research,pullback-research,data-audit}'
+          path: lab-input
+          merge-multiple: false
+      - name: Reconcile strategy evidence from this revision
+        id: lab
+        if: success() && needs.gold.result == 'success' && needs.adx.result == 'success' && needs.breakout.result == 'success' && needs.pullback.result == 'success' && needs.data_audit.result == 'success'
+        run: python3 -B scripts/ci/strategy_lab.py lab-input --revision "$GITHUB_SHA" --out lab-output
+      - name: Publish strategy lab summary
+        if: success() && steps.lab.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: strategy-lab-${{ github.run_attempt }}
+          path: lab-output/
+          if-no-files-found: error
+          retention-days: 30
       - name: Retain successful exact-tree PR evidence
         if: success() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
