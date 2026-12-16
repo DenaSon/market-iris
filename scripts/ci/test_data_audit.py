@@ -9,6 +9,7 @@ import data_audit as a
 import market_structure as s
 import entry_path as ep
 import ema_sides
+import ema_sessions
 import tight_channel as tc
 import channel_direction as cd
 import trading_range as tr
@@ -269,6 +270,60 @@ class EntryPathTests(unittest.TestCase):
         self.assertFalse(result["actual_trades"])
 
 
+class EntrySessionTests(unittest.TestCase):
+    def setUp(self):
+        from datetime import datetime, timezone, timedelta
+        self.c = SimpleNamespace(studies={})
+        for month, (count, mean) in ema_sides.BASELINE.items():
+            first = datetime.fromisoformat(month+"-01").replace(tzinfo=timezone.utc)
+            rows = []
+            for i in range(count):
+                when = first + timedelta(days=i//2, hours=13 if i%2 else 4)
+                rows.append(dict(ema_side=1 if i%2 else -1, entry_msc=int(when.timestamp())*1000,
+                                 barrier_r=mean + (.1 if i%2 else -.1 if i<count-1 else 0)))
+            self.c.studies[month] = dict(families=dict(ema=dict(retained=rows)))
+        self.sides = ema_sides.report(self.c, dict(status="DIRECTION_LEAD_ONLY"))
+
+    def test_calendar_boundaries(self):
+        from datetime import datetime, timezone
+        for m,d,start,ny,end,close in [(8,3,7,12,16,21),(10,26,8,12,17,21),(11,2,8,13,17,22)]:
+            for h,name in [(0,"asia"),(start-1,"asia"),(start,"london"),(ny-1,"london"),
+                           (ny,"overlap"),(end-1,"overlap"),(end,"new_york"),(close,"other")]:
+                self.assertEqual(ema_sessions.bucket(datetime(2026,m,d,h,0,tzinfo=timezone.utc)), name)
+        with self.assertRaises(ValueError):
+            ema_sessions.bucket(datetime(2026,12,1,tzinfo=timezone.utc))
+
+    def test_reconciled_without_entry_export(self):
+        r = ema_sessions.report(self.c, self.sides)
+        self.assertEqual(r["status"], "OVERLAP_LEAD_ONLY")
+        self.assertNotIn("entry_msc", json.dumps(r,allow_nan=False))
+        self.assertTrue(all(x>0 for x in r["omit_month_contrast_r"].values()))
+        for label, p in r["pooled"].items():
+            self.assertEqual(p["total"], self.sides["pooled"][label]["combined"])
+            self.assertIsNone(p["groups"]["other"])
+            self.assertEqual(p["omitted"]["overlap"],p["groups"]["asia"])
+        self.assertIn("|primary|overlap|65|", "\n".join(ema_sessions.lines(r)))
+
+    def test_incomplete_or_unordered(self):
+        self.assertEqual(ema_sessions.report(None,dict(status="INCONCLUSIVE"))["reason"],"side_gate")
+        rows = self.c.studies["2026-08"]["families"]["ema"]["retained"]
+        rows[1]["entry_msc"] = rows[0]["entry_msc"]
+        self.assertEqual(ema_sessions.report(self.c,self.sides)["reason"],"entry_clock")
+        del rows[0]["entry_msc"]
+        self.assertEqual(ema_sessions.report(self.c,self.sides)["reason"],"entry_clock")
+
+    def test_small_group_and_negative_contrast(self):
+        r = ema_sessions.report(self.c, self.sides)
+        args = (r["pooled"]["primary"], r["monthly"], -0.1, r["omit_month_contrast_r"])
+        self.assertEqual(ema_sessions.decision(*args), "DO_NOT_ADVANCE")
+        r["monthly"]["2026-11"]["groups"]["overlap"]["n"] = 2
+        self.assertEqual(ema_sessions.decision(*args), "INCONCLUSIVE")
+
+    def test_changed_baseline(self):
+        self.sides["pooled"]["stress"]["combined"]["n"] -= 1
+        self.assertEqual(ema_sessions.report(self.c,self.sides)["reason"], "baseline_changed")
+
+
 class SideAttributionTests(unittest.TestCase):
     def setUp(self):
         self.control = dict(status="DIRECTION_LEAD_ONLY")
@@ -398,6 +453,7 @@ class TimeframeComparisonTests(unittest.TestCase):
                 out=ep.evaluate_month(minutes,(times,bid,ask),instrument,seconds,reverse=reverse)
                 if seconds == 900:
                     self.assertEqual(out["families"]["ema"]["retained"][0]["ema_side"], 1)
+                    self.assertEqual(out["families"]["ema"]["retained"][0]["entry_msc"],entry*1000)
                     self.assertAlmostEqual(reverse[0], -.55)
                     self.assertEqual(len(reverse), 1)
                 else:
