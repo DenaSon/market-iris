@@ -66,6 +66,8 @@ class Ledger:
     def __init__(self, overlap):
         self.overlap = overlap
         self.trades = []
+        self.traces = []
+        self.trace = None
         self.counts = Counter()
         self.curves = {k: Equity(v) for k,v in COSTS.items()}
         self.deadline = -1
@@ -90,6 +92,9 @@ class Ledger:
         self.counts["buy" if side == 1 else "sell"] += 1
         self.deadline = start + HORIZON
         self.position = (day_key(stamp)[:7], side, *levels)
+        if not self.overlap:
+            self.trace = dict(start=start, month=self.position[0], side=side,
+                              peak=float("-inf"), trough=float("inf"))
         self.last = None
 
     def advance(self, arrays, first, stop):
@@ -119,6 +124,13 @@ class Ledger:
             self.counts["gaps_over_60s"] += 1
         self.counts["gaps_over_60s"] += int(np.count_nonzero(np.diff(times) > 60000))
         self.last = int(times[-1])
+        # Observe the exact capped path used for equity, only through the exit.
+        if self.trace is not None:
+            self.trace["peak"] = max(self.trace["peak"], float(path.max()))
+            self.trace["trough"] = min(self.trace["trough"], float(path.min()))
+            if event:
+                self.traces.append(dict(self.trace, value=float(path[-1]), exit=event))
+                self.trace = None
         for curve in self.curves.values():
             curve.mark(times, path, bool(event))
         if event:

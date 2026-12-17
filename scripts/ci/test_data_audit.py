@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from datetime import date
 from types import SimpleNamespace
+import ema_attribution as attr
 import data_audit as a
 import market_structure as s
 import entry_path as ep
@@ -24,6 +25,58 @@ def row(day,bars=100,ticks=200,covered=100,valid=200,**changes):
                 largest_internal_gap_seconds=(bars-covered)*60,rate_error=None,tick_error=None)
     result.update(changes)
     return result
+
+
+class AttributionTests(unittest.TestCase):
+    def test_closed_hour_and_orientation(self):
+        bars = [s.Bar(i*900,99.+i,101.+i,99.+i,100.+i) for i in range(108)]
+        buy = attr.features(bars[:107],1)
+        sell = attr.features(bars[:107],-1)
+        for key in ("h1","distance","body","fast_slope","slow_slope"):
+            self.assertGreater(buy[key],0)
+            self.assertAlmostEqual(buy[key],-sell[key])
+        self.assertAlmostEqual(buy["efficiency"],1)
+        self.assertAlmostEqual(buy["volatility"],1)
+        bars[106] = s.Bar(106*900,10.,11.,9.,10.)
+        self.assertEqual(attr.features(bars[:107],1)["h1"],buy["h1"])
+        bars[107] = s.Bar(107*900,10.,11.,9.,10.)
+        self.assertNotEqual(attr.features(bars,1)["h1"],buy["h1"])
+
+    def test_net_thresholds_and_loss_shares(self):
+        rows = [dict(value=x,peak=p,trough=-1.) for x,p in
+                [(-1.,.05),(-.5,.55),(-.2,1.05),(.05,.9),(1.,1.)]]
+        path = attr.losing_paths(rows,.05)
+        self.assertEqual([path[k]["n"] for k in
+                         ("losses","never_positive","reached_half","reached_one")],[3,1,2,1])
+        self.assertAlmostEqual(path["reached_half"]["loss_share"],.8/1.85)
+        self.assertEqual(attr.losing_paths(rows,.1)["losses"]["n"],4)
+
+    def test_monthly_floor_and_unknowns(self):
+        rows = [dict(value=v,peak=1.,trough=-1.,features={"h1":v},month=m)
+                for m in s.MONTHS for v in (-1,1) for _ in range(8)]
+        rows.append(dict(rows[0],features={"h1":None}))
+        result = attr.compare(rows,"h1")
+        self.assertEqual(result["follow_up"],"high")
+        self.assertEqual(result["unknown"]["primary"]["pooled"]["n"],1)
+        self.assertEqual(attr.compare(rows[4:],"h1")["follow_up"],"insufficient")
+        self.assertEqual(attr.report({},None,{})["status"],"INCONCLUSIVE")
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"),"requires numpy")
+    def test_path_is_capped_and_no_post_exit_lookahead(self):
+        import numpy as np
+        a = replay.Ledger(False)
+        t = 1785758400000
+        a.enter(t,t,100.,100.25,1,1.,dict(tick_size=.01,digits=2,min_distance=0.,point=.01))
+        b = np.array([100.,101.75,99.,98.,110.])
+        quotes = (np.arange(t,t+5), b, b+.25)
+        a.advance(quotes,0,2)
+        self.assertFalse(a.traces)
+        a.advance(quotes,2,5)
+        self.assertEqual(len(a.traces),1)
+        self.assertEqual(a.traces[0]["exit"],"stop")
+        self.assertAlmostEqual(a.traces[0]["peak"],.75)
+        self.assertAlmostEqual(a.traces[0]["trough"],-1.125)
+        self.assertIsNone(a.trace)
 
 
 class AuditTests(unittest.TestCase):
