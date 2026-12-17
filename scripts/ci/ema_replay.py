@@ -154,6 +154,9 @@ class Replay:
         self.pending = []
         self.detected = self.missing = 0
 
+    def admit(self, bar, side):
+        return True
+
     def month(self, month, minutes, arrays, instrument):
         """No lookahead eligibility. Consume an open position across monthly boundaries."""
         import numpy as np
@@ -165,6 +168,8 @@ class Replay:
             f = entry_path.signal(bars, i)
             if f and f["ema"]:
                 self.detected += 1
+                if not self.admit(bar, f["ema"]):
+                    continue
                 events.append(((bar.t+900)*1000, f["ema"], f["atr"]))
         cursor = 0
         for start, side, atr in events:

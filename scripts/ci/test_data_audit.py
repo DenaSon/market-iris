@@ -6,6 +6,7 @@ from pathlib import Path
 from datetime import date
 from types import SimpleNamespace
 import ema_attribution as attr
+import ema_body as body
 import data_audit as a
 import market_structure as s
 import entry_path as ep
@@ -25,6 +26,45 @@ def row(day,bars=100,ticks=200,covered=100,valid=200,**changes):
                 largest_internal_gap_seconds=(bars-covered)*60,rate_error=None,tick_error=None)
     result.update(changes)
     return result
+
+
+class BodyAdmissionTests(unittest.TestCase):
+    def test_exact_half_opposing_and_zero(self):
+        for side in (-1,1):
+            aligned = s.Bar(0,100.,100.1,99.9,100.1 if side==1 else 99.9)
+            self.assertTrue(body.rejected(aligned,side))
+            self.assertFalse(body.rejected(aligned,-side))
+        self.assertFalse(body.rejected(s.Bar(0,100.,100.,100.,100.),1))
+        self.assertFalse(body.rejected(s.Bar(0,100.,100.11,99.9,100.10),1))
+
+    def test_partition_and_identity(self):
+        def row(n):
+            return dict(start=n,value=n/10)
+        before = [row(i) for i in [1,3,5]]
+        after = [row(i) for i in [2,5]]
+        groups = body.reconcile(before,after,{1})["primary"]
+        self.assertAlmostEqual(groups["new"]["sum_r"],.15)
+        self.assertAlmostEqual(groups["displaced"]["sum_r"],.25)
+        self.assertAlmostEqual(groups["excluded"]["sum_r"],.05)
+        self.assertAlmostEqual(groups["common"]["sum_r"],.45)
+        with self.assertRaises(ValueError):
+            body.reconcile(before,after,{2})
+        with self.assertRaises(ValueError):
+            body.reconcile(before,[dict(row(5),value=3.)],set())
+
+    def test_gates(self):
+        from copy import deepcopy
+        monthly = {m:dict(n=14,sum_r=2.) for m in s.MONTHS}
+        a = dict(total=dict(n=56,profit_factor=1.5,sum_r=8.,mean_r=.14),
+                 monthly=monthly,max_drawdown_pct=2.,sharpe=1.4)
+        alt = dict(primary=a,stress=deepcopy(a))
+        ref = deepcopy(alt)
+        ref["primary"]["total"].update(sum_r=4.,mean_r=.03)
+        self.assertEqual(body.decide(ref,alt,{"x":1.})["status"],"BODY_LEAD_ONLY")
+        self.assertEqual(body.decide(ref,alt,{"x":0.})["status"],"DO_NOT_ADVANCE")
+        monthly["2026-09"]["n"] = 7
+        self.assertEqual(body.decide(ref,alt,{"x":1.})["status"],"INCONCLUSIVE")
+        self.assertEqual(body.Study(replay.Replay()).report({},dict(status="INCONCLUSIVE"))["reason"],"reference_gate")
 
 
 class AttributionTests(unittest.TestCase):
@@ -335,6 +375,23 @@ class ReplayTests(unittest.TestCase):
         import numpy as np
         b = np.array(bids, dtype=float)
         return np.array(times,dtype=np.int64), b, b+.25
+
+    def test_body_admission_refills_and_displaces(self):
+        from unittest.mock import patch
+        t = self.t
+        bars = [s.Bar(t//1000+i*900,100.,101.,99.,101. if i==-1 else 100.)
+                for i in (-1,0,7)]
+        arrays = self.ticks([t,t+900000,t+7200000,t+8100000,t+14400000],[100.]*5)
+        study = body.Study(replay.Replay())
+        with patch.object(s,"complete_bars",return_value=(bars,{},0)), \
+             patch.object(ep,"signal",return_value=dict(ema=1,atr=1.)):
+            study.month("2026-08",[],arrays,self.inst)
+        before = study.original.books["all_hours"].traces
+        after = study.filtered.book.traces
+        self.assertEqual([x["start"] for x in before],[t,t+7200000])
+        self.assertEqual([x["start"] for x in after],[t+900000])
+        self.assertEqual(study.filtered.blocked,{t})
+        self.assertEqual(study.filtered.book.counts["reserved"],1)
 
     def test_long_target_cap_and_intratrade_drawdown(self):
         book = replay.Ledger(True)
