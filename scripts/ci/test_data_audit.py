@@ -376,6 +376,75 @@ class ReplayTests(unittest.TestCase):
         b = np.array(bids, dtype=float)
         return np.array(times,dtype=np.int64), b, b+.25
 
+    def test_delay_clock_and_exclusive_window(self):
+        import ema_delay
+        arm = ema_delay.DelayedReplay(250)
+        t = self.t
+        times = self.ticks([t+400,t+649,t+650,t+650], [100.]*4)[0]
+        self.assertEqual(arm.entry_index(times,t),2)
+        self.assertEqual((arm.initial,arm.extra),([400],[0]))
+        times = self.ticks([t+59750,t+60000],[100.]*2)[0]
+        self.assertEqual(arm.entry_index(times,t),1)
+        self.assertEqual(arm.expired,1)
+        arm.entry_index(times[1:],t)
+        self.assertEqual(arm.expired,1)
+
+    def test_delay_preserves_deadline_and_skips_expired(self):
+        import ema_delay
+        from unittest.mock import patch
+        t = self.t
+        bars = [s.Bar(t//1000-900,100.,101.,99.,100.)]
+        arrays = self.ticks([t+50,t+210,t+560,t+7200000,t+7201000],
+                            [100.,100.5,101.,101.,103.])
+        study = ema_delay.Study(body.Study(replay.Replay()))
+        with patch.object(s,"complete_bars",return_value=(bars,{},0)), \
+             patch.object(ep,"signal",return_value=dict(ema=1,atr=1.)):
+            study.month("2026-08",[],arrays,self.inst)
+        a,b,c,d,e = study.arms
+        self.assertEqual(a.extra,[60])
+        self.assertEqual(b.extra,[260])
+        self.assertEqual(c.book.deadline,t+7200000)
+        self.assertEqual(c.book.counts["timeout"],1)
+        self.assertAlmostEqual(c.book.trades[0][1],-.125)
+        self.assertEqual((d.expired,e.missing),(1,1))
+        self.assertFalse(e.book.trades)
+        self.assertEqual(study.report({"status":"INCONCLUSIVE"})["reason"],"reference_changed")
+
+    def test_delay_never_retries_a_wide_quote(self):
+        import ema_delay
+        from unittest.mock import patch
+        t = self.t
+        bars = [s.Bar(t//1000-900,100.,101.,99.,100.)]
+        arrays = self.ticks([t,t+250,t+251,t+7200000],[100.]*4)
+        arrays[2][1] = 100.4
+        arm = ema_delay.DelayedReplay(250)
+        with patch.object(s,"complete_bars",return_value=(bars,{},0)), \
+             patch.object(ep,"signal",return_value=dict(ema=1,atr=1.)):
+            arm.month("2026-08",[],arrays,self.inst)
+        self.assertEqual(arm.book.counts["spread_blocked"],1)
+        self.assertFalse(arm.book.trades)
+
+    def test_delay_turnover(self):
+        import ema_delay
+        old = [dict(start=1,value=1.),dict(start=2,value=-1.)]
+        new = [dict(start=1,value=.5),dict(start=3,value=.25)]
+        diff = ema_delay.changes(old,new)
+        self.assertEqual((diff["common"],diff["new"],diff["lost"]),(1,1,1))
+        self.assertAlmostEqual(diff["delta_r"],.75)
+        with self.assertRaises(ValueError):
+            ema_delay.changes(old+old,new)
+
+    def test_delay_gates(self):
+        import ema_delay
+        p = dict(total=dict(n=76,sum_r=1.,profit_factor=1.3),sharpe=1.,
+                 monthly={m:dict(n=19,sum_r=.25) for m in s.MONTHS},max_drawdown_pct=5.)
+        cases = dict(primary=p,stress=dict(total=dict(sum_r=0.,profit_factor=1.),sharpe=0.))
+        self.assertFalse(ema_delay.assess(cases)["stress"])
+        cases["stress"]["total"]["sum_r"] = .1
+        self.assertTrue(all(ema_delay.assess(cases).values()))
+        p["total"]["n"] = 49
+        self.assertIsNone(ema_delay.assess(cases))
+
     def test_body_admission_refills_and_displaces(self):
         from unittest.mock import patch
         t = self.t

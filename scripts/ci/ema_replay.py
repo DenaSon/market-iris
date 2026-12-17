@@ -157,9 +157,12 @@ class Replay:
     def admit(self, bar, side):
         return True
 
+    def entry_index(self, times, start):
+        import numpy as np
+        return int(np.searchsorted(times, start))
+
     def month(self, month, minutes, arrays, instrument):
         """No lookahead eligibility. Consume an open position across monthly boundaries."""
-        import numpy as np
         self.seen.append(month)
         bars, _, _ = structure.complete_bars(minutes)
         times, bids, asks = arrays
@@ -176,7 +179,7 @@ class Replay:
             if day_key(start)[:7] > month:
                 self.pending.append((start, side, atr))
                 continue
-            idx = int(np.searchsorted(times, start))
+            idx = self.entry_index(times, start)
             if idx == len(times) or times[idx]-start >= 60000:
                 self.missing += 1
                 continue
