@@ -9,6 +9,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import ema_attribution
 import market_structure as structure
 import entry_path as entry_path
 import ema_sides
@@ -354,6 +355,10 @@ def main():
         paths.update(source_commit=args.commit,server=args.server,symbol=symbol)
         write_json(args.reports/"entry-path.json",paths)
         candidate=replay.report(structural)
+        attribution=ema_attribution.report(candidate,replay.books["all_hours"],structure_collector.minutes)
+        attribution.update(source_commit=args.commit,server=args.server,symbol=symbol)
+        write_json(args.reports/"ema-attribution.json",attribution)
+        print("\n".join(ema_attribution.lines(attribution)),flush=True)
         candidate.update(source_commit=args.commit,server=args.server,symbol=symbol,
                          instrument=path_collector.instrument)
         write_json(args.reports/"ema-replay.json",candidate)
@@ -406,6 +411,7 @@ def main():
                  "OHLC match is same-feed consistency only. Missing native minutes are not replaced.",
                  "Empty days, holiday/session ambiguity, API failures and independent holdout eligibility require review.",
                  "2021 weeks are samples only. No raw price series, individual strategy signals or event returns were exported."]
+        lines+=ema_attribution.lines(attribution)
         lines+=structure.markdown(structural)
         lines+=entry_path.markdown(paths)
         lines+=entry_path.direction_lines(control)
