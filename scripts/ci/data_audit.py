@@ -53,6 +53,34 @@ def days(start,end):
         current+=timedelta(days=1)
 
 
+def clock_metadata(mt5, symbol, now=time.time, pause=time.sleep):
+    """Compare advancing symbol metadata to runner UTC, without reading any price fields."""
+    offsets = []
+    previous = 0
+    for attempt in range(13):
+        if attempt:
+            pause(1)
+        before = now()
+        info = mt5.symbol_info(symbol)
+        after = now()
+        stamp = getattr(info, "time", 0) or 0
+        if not stamp or stamp == previous or not 0 <= after-before <= 1:
+            continue
+        if stamp < previous:
+            return dict(status="UNVERIFIED", reason="nonmonotone")
+        previous = stamp
+        delta = stamp - (before+after)/2
+        hours = round(delta/3600)
+        if hours not in (0,2,3) or abs(delta-hours*3600)>4:
+            offsets.clear()
+            continue
+        offsets.append(hours)
+        if len(offsets)>=3 and len(set(offsets[-3:]))==1:
+            return dict(status="OBSERVED_ONLY", relative_to_runner_utc_hours=hours,
+                        advancing_samples=3, historical_offset_verified=False)
+    return dict(status="UNVERIFIED", reason="insufficient_fresh_updates")
+
+
 def day_bounds(day):
     start=datetime.combine(day,datetime.min.time(),tzinfo=timezone.utc)
     end=start+timedelta(days=1)
@@ -305,6 +333,8 @@ def main():
         if info is None or info.chart_mode!=0 or not math.isfinite(info.point) or info.point<=0:
             raise RuntimeError("HISTORY_AUDIT_BID_CHART_NOT_VERIFIED")
         point=float(info.point)
+        clock_check=clock_metadata(mt5,symbol)
+        session(mt5,args,identity)
         lock=dict(schema=1,source_commit=args.commit,server=args.server,symbol=symbol,
                   api_version=mt5.__version__,terminal_version=list(mt5.version()),
                   terminal_maxbars=actual_maxbars,requested_maxbars=REQUIRED_MAXBARS,
@@ -360,7 +390,9 @@ def main():
         write_json(args.reports/"ema-replay.json",candidate)
         print("\n".join(ema_replay.lines(candidate)),flush=True)
         robustness=study.report(candidate,structural)
-        robustness.update(source_commit=args.commit,server=args.server,symbol=symbol)
+        robustness.update(source_commit=args.commit,server=args.server,symbol=symbol,
+                          symbol_clock_metadata=clock_check)
+        print("SYMBOL CLOCK METADATA",clock_check,flush=True)
         write_json(args.reports/"ema-robustness.json",robustness)
         print("\n".join(ema_robustness.lines(robustness)),flush=True)
         control=entry_path.direction_report(path_collector,paths)
