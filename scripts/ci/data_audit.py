@@ -13,6 +13,7 @@ import market_structure as structure
 import entry_path as entry_path
 import ema_sides
 import ema_sessions
+import ema_replay
 import tight_channel as tight_channel
 import channel_direction as channel_direction
 import trading_range as trading_range
@@ -313,7 +314,9 @@ def main():
         rows=[]
         warmups=[]
         structure_collector=structure.Collector()
-        path_collector=entry_path.Collector(point,float(info.trade_tick_size),int(info.digits),int(info.trade_stops_level))
+        replay=ema_replay.Replay()
+        path_collector=entry_path.Collector(point,float(info.trade_tick_size),int(info.digits),
+                                            int(info.trade_stops_level),on_month=replay.month)
         for name,start,end,_ in PERIODS:
             warmup=warmup_period(mt5,symbol,start,end)
             warmup["period"]=name
@@ -350,6 +353,11 @@ def main():
         paths=path_collector.finalize(structure_collector,structural)
         paths.update(source_commit=args.commit,server=args.server,symbol=symbol)
         write_json(args.reports/"entry-path.json",paths)
+        candidate=replay.report(structural)
+        candidate.update(source_commit=args.commit,server=args.server,symbol=symbol,
+                         instrument=path_collector.instrument)
+        write_json(args.reports/"ema-replay.json",candidate)
+        print("\n".join(ema_replay.lines(candidate)),flush=True)
         control=entry_path.direction_report(path_collector,paths)
         control.update(source_commit=args.commit,server=args.server,symbol=symbol)
         write_json(args.reports/"ema-direction.json",control)
@@ -403,6 +411,7 @@ def main():
         lines+=entry_path.direction_lines(control)
         lines+=ema_sides.lines(sides)
         lines+=ema_sessions.lines(sessions)
+        lines+=ema_replay.lines(candidate)
         lines+=entry_path.comparison_markdown(comparison)
         lines+=tight_channel.markdown(channel)
         lines+=tight_channel.horizon_markdown(horizons)

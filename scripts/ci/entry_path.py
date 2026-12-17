@@ -176,7 +176,8 @@ def summarize(studies, include_spread=False):
 
 class Collector:
     """Hold only one month of quote arrays; publish aggregate metrics only."""
-    def __init__(self, point, tick_size, digits, stops_level):
+    def __init__(self, point, tick_size, digits, stops_level, *, on_month=None):
+        self.on_month = on_month
         if (not all(math.isfinite(x) and x>0 for x in (point,tick_size))
                 or not 0<=digits<=8 or stops_level<0):
             raise ValueError("Invalid path-study instrument metadata")
@@ -195,6 +196,8 @@ class Collector:
         if not self.bad and self.parts:
             import numpy as np
             arrays = tuple(np.concatenate([p[k] for p in self.parts]) for k in range(3))
+            if self.on_month is not None:
+                self.on_month(self.month, source.minutes[self.month], arrays, self.instrument)
             self.reverse[self.month] = []
             self.studies[self.month] = evaluate_month(
                 source.minutes[self.month], arrays, self.instrument, reverse=self.reverse[self.month])
