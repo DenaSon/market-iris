@@ -410,6 +410,20 @@ class ReplayTests(unittest.TestCase):
         self.assertFalse(e.book.trades)
         self.assertEqual(study.report({"status":"INCONCLUSIVE"})["reason"],"reference_changed")
 
+    def test_delay_never_retries_a_wide_quote(self):
+        import ema_delay
+        from unittest.mock import patch
+        t = self.t
+        bars = [s.Bar(t//1000-900,100.,101.,99.,100.)]
+        arrays = self.ticks([t,t+250,t+251,t+7200000],[100.]*4)
+        arrays[2][1] = 100.4
+        arm = ema_delay.DelayedReplay(250)
+        with patch.object(s,"complete_bars",return_value=(bars,{},0)), \
+             patch.object(ep,"signal",return_value=dict(ema=1,atr=1.)):
+            arm.month("2026-08",[],arrays,self.inst)
+        self.assertEqual(arm.book.counts["spread_blocked"],1)
+        self.assertFalse(arm.book.trades)
+
     def test_delay_turnover(self):
         import ema_delay
         old = [dict(start=1,value=1.),dict(start=2,value=-1.)]
