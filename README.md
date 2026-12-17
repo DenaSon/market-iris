@@ -4,7 +4,9 @@
 
 MarketIris is a planned modular, scalable, AI-assisted trading platform, starting with MetaTrader 5 and forex. It will evolve incrementally based on reproducible tests, demo trading and measured user feedback.
 
-> **Status (2026-12-14):** MQL5 core, MVP-02A–C, CI-02 and MVP-02E-00 are merged. Instrument-comparison run 5 passed 18 native runs; gold was positive in all six active cases, EUR/USD negative. Recent real-mode evidence was verified for both instruments, but full historical real-tick coverage and sustained profitability remain unproven. Gold is now the primary research instrument; EUR/USD remains the regression comparator. Signal-only remains the default; demo/tester only during development.
+**2026-12-17 · [Candidate 02](docs/EMA-BODY-FREEZE.md) is frozen for research.** Validate execution delay and spread separately, then collect independent and forward-demo evidence. The 76 simulated gold trades are development evidence only. Phase 02F remains open.
+
+> **Earlier milestone (2026-12-14)** MQL5 core, MVP-02A–C, CI-02 and MVP-02E-00 are merged. Instrument-comparison run 5 passed 18 native runs; gold was positive in all six active cases, EUR/USD negative. Recent real-mode evidence was verified for both instruments, but full historical real-tick coverage and sustained profitability remain unproven. Gold is now the primary research instrument; EUR/USD remains the regression comparator. Signal-only remains the default; demo/tester only during development.
 
 ## Current development priority
 

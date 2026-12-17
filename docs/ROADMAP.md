@@ -1,5 +1,7 @@
 # Development roadmap
 
+**2026-12-17 · [Candidate 02](EMA-BODY-FREEZE.md) is frozen for research.** Validate execution delay and spread separately, then collect independent and forward-demo evidence. The 76 simulated gold trades are development evidence only. Phase 02F remains open.
+
 Each phase is a small, testable increment. The sequence follows evidence rather than deadlines. As agreed on 2026-12-14, Phase 02 must demonstrate credible, after-cost, positive and robust performance before platform expansion begins. The agreed research thresholds are in [MVP-02](MVP-02.md); they are not profit promises or production risk approvals.
 
 | Phase | Deliverable | Exit gate |
