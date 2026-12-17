@@ -11,6 +11,7 @@ import entry_path as ep
 import ema_sides
 import ema_sessions
 import ema_replay as replay
+import ema_robustness as robust
 import tight_channel as tc
 import channel_direction as cd
 import trading_range as tr
@@ -24,6 +25,22 @@ def row(day,bars=100,ticks=200,covered=100,valid=200,**changes):
                 largest_internal_gap_seconds=(bars-covered)*60,rate_error=None,tick_error=None)
     result.update(changes)
     return result
+
+
+class SymbolClockTests(unittest.TestCase):
+    def probe(self, stamps):
+        times = iter(stamps)
+        calls = iter([100000+i for i in range(13) for _ in range(2)])
+        mt = SimpleNamespace(symbol_info=lambda symbol: SimpleNamespace(time=next(times)))
+        return a.clock_metadata(mt, "XAUUSD_o", now=lambda:next(calls), pause=lambda n:None)
+
+    def test_offset_requires_advancing_updates(self):
+        for offset in (0,2,3):
+            result = self.probe([100000+offset*3600+i for i in range(3)])
+            self.assertEqual(result["relative_to_runner_utc_hours"],offset)
+            self.assertFalse(result["historical_offset_verified"])
+        for stamps in ([100000]*13, [0]*13, list(range(99900,99913)), [100001,100000]):
+            self.assertEqual(self.probe(stamps)["status"],"UNVERIFIED")
 
 
 class AuditTests(unittest.TestCase):
@@ -283,6 +300,37 @@ class ReplayTests(unittest.TestCase):
         b = np.array(bids, dtype=float)
         return np.array(times,dtype=np.int64), b, b+.25
 
+    def test_delay_measured_from_quote_and_minute_expiry(self):
+        from unittest.mock import patch
+        t = self.t
+        bars = [s.Bar(t//1000-900,100.,101.,99.,100.)]
+        arrays = self.ticks([t+500,t+1000,t+1499,t+1500,t+7200000],[99.,99.,99.,100.,101.])
+        with patch.object(s,"complete_bars",return_value=(bars,{},0)), \
+             patch.object(ep,"signal",return_value=dict(ema=1,atr=1.)):
+            run = replay.Replay(delay_ms=1000,overlap_only=True)
+            run.month("2026-08",[],arrays,self.inst)
+            self.assertEqual(run.books["overlap"].trades,[("2026-08",.375)])
+            late = replay.Replay(delay_ms=1000,overlap_only=True)
+            late.month("2026-08",[],self.ticks([t+59000,t+60000],[100.,101.]),self.inst)
+            self.assertEqual(late.missing,1)
+            self.assertEqual(late.books["overlap"].trades,[])
+
+    def test_spread_scenario_blocks_without_mutating_reference(self):
+        t = self.t
+        original = self.ticks([t,t+1],[100.,101.])
+        times,bid,ask = robust.wider_quotes(original,.01)
+        self.assertAlmostEqual(ask[0],100.38)
+        self.assertAlmostEqual(ask[1],101.38)
+        self.assertAlmostEqual(original[2][0],100.25)
+        book = replay.Ledger(True)
+        book.enter(t,t,bid[0],ask[0],1,1.,self.inst)
+        self.assertEqual(book.counts["spread_blocked"],1)
+        diagnostic = robust.summary(book.summary())
+        self.assertEqual(diagnostic["reason"],"no_entries")
+        self.assertEqual(diagnostic["n"],0)
+        self.assertEqual(diagnostic["counts"]["spread_blocked"],1)
+        self.assertNotIn("pf", diagnostic)
+
     def test_long_target_cap_and_intratrade_drawdown(self):
         book = replay.Ledger(True)
         book.enter(self.t,self.t,100.,100.25,1,1.,self.inst)
@@ -364,6 +412,61 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(replay.decision(books)["status"],"DO_NOT_ADVANCE")
         main["monthly"]["2026-08"]["n"] = 4
         self.assertEqual(replay.decision(books)["status"],"INCONCLUSIVE")
+
+
+class RobustnessTests(unittest.TestCase):
+    def test_shift_is_local_to_same_day(self):
+        from datetime import datetime, timezone
+        at = lambda h,m: int(datetime(2026,10,26,h,m,tzinfo=timezone.utc).timestamp()*1000)
+        late = replay.Ledger(True,15)
+        self.assertFalse(late.in_session(at(12,14)))
+        self.assertTrue(late.in_session(at(12,15)))
+        self.assertTrue(late.in_session(at(17,14)))
+        self.assertFalse(late.in_session(at(17,15)))
+        self.assertFalse(late.in_session(at(0,1)))
+        self.assertTrue(replay.Ledger(True,-15).in_session(at(11,45)))
+
+    def test_seasonal_clock_check_is_separate(self):
+        from datetime import datetime, timezone
+        run = robust.Study()
+        book = run.clock_check.books["overlap"]
+        for month, day, opening, closing in [(8,3,15,19),(10,26,14,19),(11,2,15,19)]:
+            for hour in range(24):
+                t = int(datetime(2026,month,day,hour,tzinfo=timezone.utc).timestamp()*1000)
+                self.assertEqual(book.in_session(t),opening<=hour<closing)
+        self.assertEqual(run.reference.books["overlap"].shift_minutes,0)
+        self.assertNotIn("post_hoc_server_clock",robust.REQUIRED)
+
+    def test_required_checks_do_not_select_clocks(self):
+        rows = {key:dict(n=40,pf=1.4,positive_months=4,sum_r=7.,stress_r=5.,dd_pct=1.)
+                for key in robust.REQUIRED}
+        residual = dict(without_best_r=5.,without_best_three_r=1.,omit_month_r={"a":2.})
+        rows["clock_+60m"] = dict(reason="no_entries")
+        self.assertEqual(robust.decide(rows,residual)["status"],"SHADOW_LEAD_ONLY")
+        rows["ema_8_21"]["sum_r"] = -1.
+        self.assertEqual(robust.decide(rows,residual)["status"],"FRAGILE")
+        rows["delay_1s"]["pf"] = 1.29
+        self.assertEqual(robust.decide(rows,residual)["status"],"DO_NOT_ADVANCE")
+        rows["spread_x1.5"]["n"] = 29
+        self.assertEqual(robust.decide(rows,residual)["status"],"INCONCLUSIVE")
+
+    def test_residuals_and_failed_replay(self):
+        rows = list(zip(s.MONTHS,[1.05,2.05,-.95,1.05]))
+        r = robust.concentration(rows)
+        self.assertAlmostEqual(r["without_best_r"],1.)
+        self.assertAlmostEqual(r["without_best_three_r"],-1.)
+        self.assertAlmostEqual(r["omit_month_r"]["2026-10"],4.)
+        self.assertEqual(robust.Study().report(dict(status="INCONCLUSIVE"),{})["reason"],"replay_gate")
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"),"native replay requires numpy")
+    def test_paired_week_blocks(self):
+        levels = {d:100.+i*.25 for i,d in enumerate(s.expected_dates())}
+        book = dict(scenarios=dict(primary=dict(daily_equity=levels)))
+        result = robust.weekly(dict(overlap=book,all_hours=book))
+        self.assertEqual(result["weeks"],19)
+        self.assertEqual(result["difference"],dict(low_r=0.,high_r=0.,nonpositive_fraction=1.))
+        self.assertEqual(result["overlap"]["nonpositive_fraction"],0.)
+        json.dumps(result, allow_nan=False)
 
 
 class EntrySessionTests(unittest.TestCase):

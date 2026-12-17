@@ -13,6 +13,7 @@ import market_structure as structure
 import entry_path as entry_path
 import ema_sides
 import ema_sessions
+import ema_robustness
 import ema_replay
 import tight_channel as tight_channel
 import channel_direction as channel_direction
@@ -50,6 +51,34 @@ def days(start,end):
     while current<stop:
         yield current
         current+=timedelta(days=1)
+
+
+def clock_metadata(mt5, symbol, now=time.time, pause=time.sleep):
+    """Compare advancing symbol metadata to runner UTC, without reading any price fields."""
+    offsets = []
+    previous = 0
+    for attempt in range(13):
+        if attempt:
+            pause(1)
+        before = now()
+        info = mt5.symbol_info(symbol)
+        after = now()
+        stamp = getattr(info, "time", 0) or 0
+        if not stamp or stamp == previous or not 0 <= after-before <= 1:
+            continue
+        if stamp < previous:
+            return dict(status="UNVERIFIED", reason="nonmonotone")
+        previous = stamp
+        delta = stamp - (before+after)/2
+        hours = round(delta/3600)
+        if hours not in (0,2,3) or abs(delta-hours*3600)>4:
+            offsets.clear()
+            continue
+        offsets.append(hours)
+        if len(offsets)>=3 and len(set(offsets[-3:]))==1:
+            return dict(status="OBSERVED_ONLY", relative_to_runner_utc_hours=hours,
+                        advancing_samples=3, historical_offset_verified=False)
+    return dict(status="UNVERIFIED", reason="insufficient_fresh_updates")
 
 
 def day_bounds(day):
@@ -304,6 +333,8 @@ def main():
         if info is None or info.chart_mode!=0 or not math.isfinite(info.point) or info.point<=0:
             raise RuntimeError("HISTORY_AUDIT_BID_CHART_NOT_VERIFIED")
         point=float(info.point)
+        clock_check=clock_metadata(mt5,symbol)
+        session(mt5,args,identity)
         lock=dict(schema=1,source_commit=args.commit,server=args.server,symbol=symbol,
                   api_version=mt5.__version__,terminal_version=list(mt5.version()),
                   terminal_maxbars=actual_maxbars,requested_maxbars=REQUIRED_MAXBARS,
@@ -314,9 +345,9 @@ def main():
         rows=[]
         warmups=[]
         structure_collector=structure.Collector()
-        replay=ema_replay.Replay()
+        study=ema_robustness.Study()
         path_collector=entry_path.Collector(point,float(info.trade_tick_size),int(info.digits),
-                                            int(info.trade_stops_level),on_month=replay.month)
+                                            int(info.trade_stops_level),on_month=study.month)
         for name,start,end,_ in PERIODS:
             warmup=warmup_period(mt5,symbol,start,end)
             warmup["period"]=name
@@ -353,11 +384,17 @@ def main():
         paths=path_collector.finalize(structure_collector,structural)
         paths.update(source_commit=args.commit,server=args.server,symbol=symbol)
         write_json(args.reports/"entry-path.json",paths)
-        candidate=replay.report(structural)
+        candidate=study.reference.report(structural)
         candidate.update(source_commit=args.commit,server=args.server,symbol=symbol,
                          instrument=path_collector.instrument)
         write_json(args.reports/"ema-replay.json",candidate)
         print("\n".join(ema_replay.lines(candidate)),flush=True)
+        robustness=study.report(candidate,structural)
+        robustness.update(source_commit=args.commit,server=args.server,symbol=symbol,
+                          symbol_clock_metadata=clock_check)
+        print("SYMBOL CLOCK METADATA",clock_check,flush=True)
+        write_json(args.reports/"ema-robustness.json",robustness)
+        print("\n".join(ema_robustness.lines(robustness)),flush=True)
         control=entry_path.direction_report(path_collector,paths)
         control.update(source_commit=args.commit,server=args.server,symbol=symbol)
         write_json(args.reports/"ema-direction.json",control)
@@ -412,6 +449,7 @@ def main():
         lines+=ema_sides.lines(sides)
         lines+=ema_sessions.lines(sessions)
         lines+=ema_replay.lines(candidate)
+        lines+=ema_robustness.lines(robustness)
         lines+=entry_path.comparison_markdown(comparison)
         lines+=tight_channel.markdown(channel)
         lines+=tight_channel.horizon_markdown(horizons)
