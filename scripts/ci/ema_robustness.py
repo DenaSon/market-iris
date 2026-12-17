@@ -1,6 +1,6 @@
 """Fixed development checks for Candidate 01. No parameter selection or orders."""
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime, timezone
 from math import fsum
 
 import ema_replay as base
@@ -88,14 +88,28 @@ def decide(rows, residual):
     return dict(status=status, delay_checks=checks, fragile=fragile)
 
 
+class ServerClockLedger(base.Ledger):
+    """Post hoc alternative label interpretation. Does not alter the frozen study."""
+    def in_session(self, stamp):
+        wall = datetime.fromtimestamp(stamp//1000, timezone.utc)
+        # European fallback is outside either eligibility window.
+        offset = 180 if wall.date() < date(2026, 10, 25) else 120
+        shifted = stamp - offset * 60000
+        return (shifted//base.DAY == stamp//base.DAY and
+                base.bucket(datetime.fromtimestamp(shifted//1000, timezone.utc)) == "overlap")
+
+
 class Study:
     def __init__(self):
         self.reference = base.Replay()
+        self.clock_check = base.Replay(overlap_only=True)
+        self.clock_check.books["overlap"] = ServerClockLedger(True)
         self.variants = {key:base.Replay(overlap_only=True, **options)
                          for key,options in {**REQUIRED, **CLOCK}.items()}
 
     def month(self, month, minutes, arrays, instrument):
         self.reference.month(month,minutes,arrays,instrument)
+        self.clock_check.month(month,minutes,arrays,instrument)
         for key, run in self.variants.items():
             quotes = wider_quotes(arrays,instrument["tick_size"]) if key=="spread_x1.5" else arrays
             run.month(month,minutes,quotes,instrument)
@@ -116,6 +130,14 @@ class Study:
                 return dict(out, reason="incomplete_calendar")
             rows[key] = summary(diagnostic["ledgers"]["overlap"])
             rows[key]["missing_quote"] = run.missing
+        alternate = self.clock_check.report(structural)
+        if alternate["status"] == "DIAGNOSTIC_ONLY":
+            book = alternate["ledgers"]["overlap"]
+            check = summary(book)
+            if "reason" not in check:
+                check["monthly"] = book["scenarios"]["primary"]["monthly"]
+                check["material"] = (check["sum_r"] <= 0 or check["pf"] is None or check["pf"] < 1.30)
+            out["post_hoc_server_clock"] = check
         residual = concentration(self.reference.books["overlap"].trades)
         out.update(reference=ref, variants=rows, residual=residual,
                    weekly=weekly(reference["ledgers"]), **decide(rows,residual))
@@ -140,6 +162,13 @@ def lines(out):
         pf = "n/a" if r["pf"] is None else f"{r['pf']:.5f}"
         lines.append(f"|{k}|{r['n']}|{r['sum_r']:.5f}|{r['mean_r']:.5f}|{pf}|"
                      f"{r['dd_pct']:.5f}|{r['positive_months']}|{r['stress_r']:.5f}|")
+    alt = out.get("post_hoc_server_clock")
+    if alt:
+        lines.append("\nPost hoc server clock, not used for selection: " +
+                     str({k:v for k,v in alt.items() if k!="monthly"}))
+        if "monthly" in alt:
+            lines.append("Server clock monthly R: " +
+                         str({m: v["sum_r"] if v else None for m,v in alt["monthly"].items()}))
     for k, r in out["variants"].items():
         if "reason" in r:
             lines.append(f"\n{k} {r['reason']}: {r['counts']}, missing_quote={r['missing_quote']}")
