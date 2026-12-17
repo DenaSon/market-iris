@@ -2,10 +2,10 @@
 #include <MarketIris/Strategy/BodyShadow.mqh>
 
 SMarketIrisConfig cfg;
-SMIRiskConfig risk;
+SMIRiskConfig shadow_risk;
 long last_slot=-1, reserved_until=0, previous_tick=0;
-bool active=false, buy=false;
-double entry=0, stop_price=0, target=0, cumulative=0;
+bool active=false, shadow_is_buy=false;
+double shadow_entry=0, stop_price=0, target=0, cumulative=0;
 int completed=0;
 
 int OnInit()
@@ -15,7 +15,7 @@ int OnInit()
       return INIT_PARAMETERS_INCORRECT;
    string reason;
    if(!MI_LoadConfig(_Symbol,_Period,PERIOD_M15,false,cfg,reason,9,21,14) ||
-      !MI_LoadRiskConfig(risk,reason,false,0.25)) return INIT_FAILED;
+      !MI_LoadRiskConfig(shadow_risk,reason,false,0.25)) return INIT_FAILED;
    last_slot=-1;
    reserved_until=0;
    previous_tick=0;
@@ -29,11 +29,11 @@ int OnInit()
 void ObserveExit(const MqlTick &tick)
 {
    if(!active) return;
-   const double price=buy ? tick.bid : tick.ask;
-   const string cause=MI_ShadowExit(buy,price,stop_price,target,tick.time_msc,reserved_until);
+   const double price=shadow_is_buy ? tick.bid : tick.ask;
+   const string cause=MI_ShadowExit(shadow_is_buy,price,stop_price,target,tick.time_msc,reserved_until);
    if(cause=="") return;
    const double fill=cause=="TARGET" ? target : price;
-   const double net=(buy ? 1.0 : -1.0)*(fill-entry)/MathAbs(entry-stop_price)-0.05;
+   const double net=(shadow_is_buy ? 1.0 : -1.0)*(fill-shadow_entry)/MathAbs(shadow_entry-stop_price)-0.05;
    cumulative+=net;
    completed++;
    active=false;
@@ -86,15 +86,15 @@ void OnTick()
    const double size=SymbolInfoDouble(_Symbol,SYMBOL_TRADE_TICK_SIZE);
    const double minimum=SymbolInfoInteger(_Symbol,SYMBOL_TRADE_STOPS_LEVEL)*_Point;
    if(!MI_BuildStops(signal.action,tick.bid,tick.ask,signal.atr,size,_Digits,minimum,
-                     risk,entry,stop_price,target))
+                     shadow_risk,shadow_entry,stop_price,target))
    {
       Print("BODY02 INVALID_STOPS");
       return;
    }
-   buy=signal.action==MI_SIGNAL_BUY;
+   shadow_is_buy=signal.action==MI_SIGNAL_BUY;
    reserved_until=slot+7200000;
    active=true;
-   PrintFormat("BODY02 SHADOW entry=%.8f sl=%.8f tp=%.8f deadline=%I64d",entry,stop_price,target,reserved_until);
+   PrintFormat("BODY02 SHADOW entry=%.8f sl=%.8f tp=%.8f deadline=%I64d",shadow_entry,stop_price,target,reserved_until);
    ObserveExit(tick);
 }
 
