@@ -63,7 +63,8 @@ class Equity:
 
 
 class Ledger:
-    def __init__(self, overlap):
+    def __init__(self, overlap, shift_minutes=0):
+        self.shift_minutes = shift_minutes
         self.overlap = overlap
         self.trades = []
         self.counts = Counter()
@@ -72,9 +73,15 @@ class Ledger:
         self.position = None
         self.last = None
 
+    def in_session(self, stamp):
+        # A shifted window is still on the original UTC date. Do not wrap midnight.
+        shifted = stamp - self.shift_minutes * 60000
+        return (shifted//DAY == stamp//DAY and
+                bucket(datetime.fromtimestamp(shifted//1000, timezone.utc)) == "overlap")
+
     def enter(self, start, stamp, bid, ask, side, atr, instrument):
         self.counts["quoted"] += 1
-        if self.overlap and bucket(datetime.fromtimestamp(stamp//1000, timezone.utc)) != "overlap":
+        if self.overlap and not self.in_session(stamp):
             self.counts["session_blocked"] += 1
             return
         if self.position or stamp < self.deadline:
@@ -136,8 +143,11 @@ class Ledger:
 
 
 class Replay:
-    def __init__(self):
-        self.books = {"all_hours": Ledger(False), "overlap": Ledger(True)}
+    def __init__(self, *, delay_ms=0, periods=(9, 21), shift_minutes=0, overlap_only=False):
+        self.delay_ms = delay_ms
+        self.periods = periods
+        self.books = {} if overlap_only else {"all_hours": Ledger(False)}
+        self.books["overlap"] = Ledger(True, shift_minutes)
         self.seen = []
         self.pending = []
         self.detected = self.missing = 0
@@ -151,6 +161,11 @@ class Replay:
         events, self.pending = self.pending, []
         for i, bar in enumerate(bars):
             f = entry_path.signal(bars, i)
+            if f and self.periods != (9, 21):
+                closes = [b.close for b in bars[i-106:i+1]]
+                fp, fast = entry_path.ema_pair(closes, self.periods[0])
+                sp, slow = entry_path.ema_pair(closes, self.periods[1])
+                f["ema"] = 1 if fp <= sp and fast > slow else -1 if fp >= sp and fast < slow else 0
             if f and f["ema"]:
                 self.detected += 1
                 events.append(((bar.t+900)*1000, f["ema"], f["atr"]))
@@ -160,6 +175,8 @@ class Replay:
                 self.pending.append((start, side, atr))
                 continue
             idx = int(np.searchsorted(times, start))
+            if self.delay_ms and idx < len(times):
+                idx = int(np.searchsorted(times, int(times[idx]) + self.delay_ms))
             if idx == len(times) or times[idx]-start >= 60000:
                 self.missing += 1
                 continue
@@ -185,6 +202,8 @@ class Replay:
             return dict(out, reason="data_gate")
         out.update(detected=self.detected, missing_quote=self.missing, beyond_sample=len(self.pending),
                    ledgers={k:v.summary() for k,v in self.books.items()})
+        if "all_hours" not in self.books:
+            return dict(out, status="DIAGNOSTIC_ONLY")
         return dict(out, **decision(out["ledgers"]))
 
 
