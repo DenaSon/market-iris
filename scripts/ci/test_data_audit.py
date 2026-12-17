@@ -410,6 +410,17 @@ class RobustnessTests(unittest.TestCase):
         self.assertFalse(late.in_session(at(0,1)))
         self.assertTrue(replay.Ledger(True,-15).in_session(at(11,45)))
 
+    def test_seasonal_clock_check_is_separate(self):
+        from datetime import datetime, timezone
+        run = robust.Study()
+        book = run.clock_check.books["overlap"]
+        for month, day, opening, closing in [(8,3,15,19),(10,26,14,19),(11,2,15,19)]:
+            for hour in range(24):
+                t = int(datetime(2026,month,day,hour,tzinfo=timezone.utc).timestamp()*1000)
+                self.assertEqual(book.in_session(t),opening<=hour<closing)
+        self.assertEqual(run.reference.books["overlap"].shift_minutes,0)
+        self.assertNotIn("post_hoc_server_clock",robust.REQUIRED)
+
     def test_required_checks_do_not_select_clocks(self):
         rows = {key:dict(n=40,pf=1.4,positive_months=4,sum_r=7.,stress_r=5.,dd_pct=1.)
                 for key in robust.REQUIRED}
