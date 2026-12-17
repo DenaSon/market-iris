@@ -74,6 +74,9 @@ try {
     $test = Join-Path $mql 'Scripts/MarketIrisConfigTests.mq5'
     Copy-Item (Join-Path $root 'mql5/Experts/MarketIris.mq5') $ea
     Copy-Item (Join-Path $root 'mql5/Tests/MarketIrisConfigTests.mq5') $test
+    $shadow = Join-Path $mql 'Experts/MarketIrisBodyShadow.mq5'
+    Copy-Item (Join-Path $root 'mql5/Experts/MarketIrisBodyShadow.mq5') $shadow
+    Compile-Mql5 $shadow $editor $mql
     Compile-Mql5 $ea $editor $mql
     Compile-Mql5 $test $editor $mql
 
@@ -107,10 +110,10 @@ ShutdownTerminal=1
     Copy-Item -LiteralPath $marker -Destination $reports
     $result = (Get-Content -LiteralPath $marker -Raw).Trim()
     Write-Host $result
-    if ($result -ne 'SUMMARY total=112 failed=0') { throw "Native test failed or incomplete: $result" }
+    if ($result -ne 'SUMMARY total=124 failed=0') { throw "Native test failed or incomplete: $result" }
     & py -3.12 -B $parity check $files --report (Join-Path $reports 'signal-parity.json')
     if ($LASTEXITCODE -ne 0) { throw 'Synthetic M15 decision comparison failed' }
-    Write-Host 'VERIFY PASS: both compilations and 112 native assertions.'
+    Write-Host 'VERIFY PASS: three compilations and 124 native assertions.'
 } finally {
     if ($null -ne $terminal -and -not $terminal.HasExited) {
         Stop-Process -Id $terminal.Id -Force -ErrorAction SilentlyContinue

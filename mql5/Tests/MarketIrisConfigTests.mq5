@@ -2,6 +2,7 @@
 
 #include <MarketIris/Config/Config.mqh>
 #include <MarketIris/Core/Application.mqh>
+#include <MarketIris/Strategy/BodyShadow.mqh>
 
 void MI_Expect(const bool condition, const string name, int &failures)
 {
@@ -347,9 +348,51 @@ bool MI_ExportSignalParity()
    return ok;
 }
 
+void MI_TestBodyShadow(int &failures)
+{
+   MqlRates minutes[],bars[];
+   MI_Fixture(minutes,1605,101.0);
+   const datetime base=D'2026.08.03 00:00';
+   for(int i=0;i<1605;i++) minutes[i].time=base+i*60;
+   const datetime start=base+1605*60;
+   bool ok=MI_BodyWindow(minutes,start,bars);
+   MI_Expect(ok && ArraySize(bars)==107 && bars[106].close==101 && bars[106].open==100,
+             "body_complete_minutes",failures);
+   if(!ok) return;
+   SMarketIrisConfig config;
+   SMarketIrisSignal signal;
+   string reason;
+   MI_Expect(MI_LoadConfig("TEST",PERIOD_M15,PERIOD_CURRENT,false,config,reason,9,21,14) &&
+             MI_EvaluateEmaCross(config,bars,signal,reason) && signal.action==MI_SIGNAL_BUY &&
+             MathAbs(signal.atr-29.0/14.0)<1e-9,"body_cross_and_atr",failures);
+   bars[106].low=99.99;
+   bars[106].high=100.03;
+   bars[106].open=100;
+   bars[106].close=100.02;
+   MI_Expect(MI_BodyBlocked(bars[106],MI_SIGNAL_BUY,2) &&
+             !MI_BodyBlocked(bars[106],MI_SIGNAL_SELL,2),"body_exact_boundary",failures);
+   bars[106].close=100;
+   bars[106].open=100.02;
+   MI_Expect(MI_BodyBlocked(bars[106],MI_SIGNAL_SELL,2),"body_sell",failures);
+   bars[106].open=100;
+   bars[106].high=100;
+   bars[106].low=100;
+   MI_Expect(!MI_BodyBlocked(bars[106],MI_SIGNAL_BUY,2),"body_flat",failures);
+   minutes[1570].time++;
+   MI_Expect(!MI_BodyWindow(minutes,start,bars),"body_partial",failures);
+   MI_Expect(MI_BodyGate(60000,0,0,100,100.30,0.01)=="EXPIRED","body_expiry",failures);
+   MI_Expect(MI_BodyGate(59999,0,0,100,100.30,0.01)=="ELIGIBLE","body_at_cap",failures);
+   MI_Expect(MI_BodyGate(5,0,0,100,100.31,0.01)=="SPREAD","body_over_cap",failures);
+   MI_Expect(MI_BodyGate(5,0,10,100,100.20,0.01)=="RESERVED","body_reserved",failures);
+   MI_Expect(MI_ShadowExit(true,98,99,102,10,10)=="STOP" &&
+             MI_ShadowExit(false,98,101,98,10,10)=="TARGET","body_exit_precedence",failures);
+   MI_Expect(MI_ShadowExit(false,100,101,98,10,10)=="TIMEOUT","body_timeout",failures);
+}
+
 void OnStart()
 {
    int failures = 0;
+   MI_TestBodyShadow(failures);
    SMarketIrisConfig config;
    string reason;
    bool ok = MI_LoadConfig("TEST", PERIOD_M15, PERIOD_CURRENT, true, config, reason);
@@ -404,7 +447,7 @@ void OnStart()
       Print("[MarketIrisTest] ERROR synthetic parity export failed");
       return;
    }
-   string summary = StringFormat("SUMMARY total=112 failed=%d", failures);
+   string summary = StringFormat("SUMMARY total=124 failed=%d", failures);
    Print("[MarketIrisTest] ", summary);
    int handle = FileOpen("marketiris-test-result.txt", FILE_WRITE | FILE_TXT | FILE_ANSI);
    if(handle == INVALID_HANDLE)
