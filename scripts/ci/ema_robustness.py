@@ -59,12 +59,12 @@ def concentration(trades):
 
 def summary(book):
     if book["unfinished"]:
-        return dict(reason="open_position")
+        return dict(reason="open_position", counts=book["counts"])
     scenarios = book["scenarios"]
     primary = scenarios["primary"]
     stats = primary["total"]
     if not stats:
-        return dict(reason="no_entries")
+        return dict(reason="no_entries", n=0, counts=book["counts"])
     return dict(n=stats["n"], sum_r=stats["sum_r"], mean_r=stats["mean_r"],
                 pf=stats["profit_factor"], dd_pct=primary["max_drawdown_pct"],
                 positive_months=sum(bool(m) and m["sum_r"]>0 for m in primary["monthly"].values()),
@@ -126,17 +126,21 @@ def lines(out):
     lines = ["", "### Candidate 01 robustness (development only)", out["status"]]
     if "reason" in out:
         return lines+[out["reason"]]
-    lines.extend([str(out.get("delay_checks",out.get("inadequate"))),
-                  "Fragility flags "+str(out.get("fragile",[])),
-                  "Residual R "+str(out["residual"]), "Weekly resampling "+str(out["weekly"]),
+    for key in ("inadequate", "delay_checks", "fragile"):
+        if key in out:
+            lines.append(key + " " + str(out[key]))
+    lines.extend(["Residual R "+str(out["residual"]), "Weekly resampling "+str(out["weekly"]),
                   "Clock rows are diagnostic only. No promotion.", "",
                   "|Variant|N|Sum R|Mean R|PF|DD %|Positive months|Stress R|",
                   "|---|---:|---:|---:|---:|---:|---:|---:|"])
     for k,r in {"reference":out["reference"], **out["variants"]}.items():
         if "reason" in r:
-            lines.append(f"|{k}|{r['reason']}|—|—|—|—|—|—|")
+            lines.append(f"|{k}|{r.get('n','n/a')}|n/a|n/a|n/a|n/a|n/a|n/a|")
             continue
         pf = "n/a" if r["pf"] is None else f"{r['pf']:.5f}"
         lines.append(f"|{k}|{r['n']}|{r['sum_r']:.5f}|{r['mean_r']:.5f}|{pf}|"
                      f"{r['dd_pct']:.5f}|{r['positive_months']}|{r['stress_r']:.5f}|")
+    for k, r in out["variants"].items():
+        if "reason" in r:
+            lines.append(f"\n{k} {r['reason']}: {r['counts']}, missing_quote={r['missing_quote']}")
     return lines
