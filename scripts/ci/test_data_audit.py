@@ -309,6 +309,11 @@ class ReplayTests(unittest.TestCase):
         book = replay.Ledger(True)
         book.enter(t,t,bid[0],ask[0],1,1.,self.inst)
         self.assertEqual(book.counts["spread_blocked"],1)
+        diagnostic = robust.summary(book.summary())
+        self.assertEqual(diagnostic["reason"],"no_entries")
+        self.assertEqual(diagnostic["n"],0)
+        self.assertEqual(diagnostic["counts"]["spread_blocked"],1)
+        self.assertNotIn("pf", diagnostic)
 
     def test_long_target_cap_and_intratrade_drawdown(self):
         book = replay.Ledger(True)
