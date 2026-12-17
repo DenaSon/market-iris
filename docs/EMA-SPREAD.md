@@ -1,0 +1,7 @@
+# Candidate 02 spread sensitivity
+
+Before running, freeze the [baseline](EMA-BODY-FREEZE.md) and use the observed Aug–Nov 2026 development ticks only. Can the edge survive wider quotes after enforcing the 30-point cap? Flat cost deductions cannot answer this. No fitting, holdout access, orders or promotion.
+
+Reproduce #49 with no added delay. At each tick subtract 1/8 or 1/4 of the original spread from bid and add it to ask for +25% and +50% respectively. Preserve midpoint, timestamps and original M1-derived signals. These synthetic quotes can lie between ticks. Retain outward rounding for stops and targets. Recompute admission, stops, exits, reservations and tick equity separately. Keep the 0.05R primary and 0.10R stress costs above the modeled spread.
+
+Report paired turnover, spread exclusions, monthly and pooled metrics for both shocks. Require baseline identity and closed reconciled paths. For each shock require 50 trades and eight per month, defined primary and stress profit factors and Sharpes. Insufficient data is INCONCLUSIVE, including loss of activity to the cap. Flag any observed failure separately. Require positive primary and stress R, primary PF >=1.30, Sharpe >=1, DD <=5% and three positive primary months. Both shocks must pass for SPREAD_SCREEN_PASS. A measurable failure takes precedence over a missing arm. No extrapolation of a break-even point or adjustment to the spread cap.

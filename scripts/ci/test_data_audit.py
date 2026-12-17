@@ -424,6 +424,47 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(arm.book.counts["spread_blocked"],1)
         self.assertFalse(arm.book.trades)
 
+    def test_spread_replays_cap_and_exit(self):
+        import ema_delay, ema_spread
+        import numpy as np
+        from unittest.mock import patch
+        t = self.t
+        bars = [s.Bar(t//1000-900,100.,101.,99.,100.)]
+        arrays = self.ticks([t,t+100,t+7200000],[100.,100.,101.])
+        arrays[2][0] = 100.24
+        _, bid, ask = ema_spread.widen(arrays,25)
+        np.testing.assert_allclose(bid+ask,arrays[1]+arrays[2])
+        np.testing.assert_allclose(ask-bid,(arrays[2]-arrays[1])*1.25)
+        study = ema_spread.Study(ema_delay.Study(body.Study(replay.Replay())))
+        with patch.object(s,"complete_bars",return_value=(bars,{},0)), \
+             patch.object(ep,"signal",return_value=dict(ema=1,atr=1.)):
+            study.month("2026-08",[],arrays,self.inst)
+        self.assertEqual(study.arms[50].book.counts["spread_blocked"],1)
+        self.assertAlmostEqual(study.arms[25].book.trades[0][1],(101-.25/8-100.27)/2)
+        self.assertAlmostEqual(study.delays.baseline.filtered.book.trades[0][1],.38)
+        self.assertEqual(study.report({"status":"INCONCLUSIVE"})["reason"],"reference_changed")
+
+    def test_thin_spread_sample_retains_adverse_evidence(self):
+        import ema_spread
+        small = dict(total=dict(n=4,sum_r=-1.,profit_factor=.5),sharpe=None,
+                     max_drawdown_pct=6.,monthly={m:None for m in s.MONTHS})
+        scenarios = dict(primary=small,stress=small)
+        self.assertIsNone(ema_spread.assess(scenarios))
+        self.assertEqual(ema_spread.observed_failures(scenarios),
+                         ["net","stress","pf","drawdown","months"])
+        small["total"] = None
+        self.assertEqual(ema_spread.observed_failures(scenarios),[])
+
+    def test_spread_inactive_is_not_a_pass(self):
+        import ema_spread
+        arms = {"25":dict(checks=dict(net=True)), "50":dict(checks=None)}
+        self.assertEqual(ema_spread.verdict(arms),"INCONCLUSIVE")
+        arms["25"]["checks"]["net"] = False
+        self.assertEqual(ema_spread.verdict(arms),"SPREAD_SCREEN_FAIL")
+        arms["25"]["checks"]["net"] = True
+        arms["50"]["checks"] = dict(net=True)
+        self.assertEqual(ema_spread.verdict(arms),"SPREAD_SCREEN_PASS")
+
     def test_delay_turnover(self):
         import ema_delay
         old = [dict(start=1,value=1.),dict(start=2,value=-1.)]
