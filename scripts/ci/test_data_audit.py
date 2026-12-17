@@ -444,6 +444,17 @@ class ReplayTests(unittest.TestCase):
         self.assertAlmostEqual(study.delays.baseline.filtered.book.trades[0][1],.38)
         self.assertEqual(study.report({"status":"INCONCLUSIVE"})["reason"],"reference_changed")
 
+    def test_thin_spread_sample_retains_adverse_evidence(self):
+        import ema_spread
+        small = dict(total=dict(n=4,sum_r=-1.,profit_factor=.5),sharpe=None,
+                     max_drawdown_pct=6.,monthly={m:None for m in s.MONTHS})
+        scenarios = dict(primary=small,stress=small)
+        self.assertIsNone(ema_spread.assess(scenarios))
+        self.assertEqual(ema_spread.observed_failures(scenarios),
+                         ["net","stress","pf","drawdown","months"])
+        small["total"] = None
+        self.assertEqual(ema_spread.observed_failures(scenarios),[])
+
     def test_spread_inactive_is_not_a_pass(self):
         import ema_spread
         arms = {"25":dict(checks=dict(net=True)), "50":dict(checks=None)}

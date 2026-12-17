@@ -14,6 +14,24 @@ def widen(arrays, pct):
     return times, bids - pad, asks + pad
 
 
+def observed_failures(scenarios):
+    """Preserve adverse observations even when the sample cannot support a verdict."""
+    p = scenarios["primary"]
+    t = p["total"]
+    if not t:
+        return []
+    stress = scenarios["stress"]["total"]
+    failures = {
+        "net": t["sum_r"] <= 0,
+        "stress": bool(stress and stress["sum_r"] <= 0),
+        "pf": t["profit_factor"] is not None and t["profit_factor"] < 1.30,
+        "sharpe": p["sharpe"] is not None and p["sharpe"] < 1,
+        "drawdown": p["max_drawdown_pct"] > 5,
+        "months": sum(bool(v and v["sum_r"] > 0) for v in p["monthly"].values()) < 3,
+    }
+    return [key for key, failed in failures.items() if failed]
+
+
 def verdict(arms):
     if any(a["checks"] is not None and not all(a["checks"].values()) for a in arms.values()):
         return "SPREAD_SCREEN_FAIL"
@@ -59,7 +77,11 @@ class Study:
                                    diff["delta_r"], abs_tol=1e-9)):
                 raise ValueError("Spread replay does not reconcile")
             checks = assess(scenarios)
+            sufficient = bool(primary and primary["n"] >= 50 and all(
+                v and v["n"] >= 8 for v in scenarios["primary"]["monthly"].values()))
             out["arms"][str(pct)] = dict(counts=dict(counts), changes=diff, scenarios=scenarios,
+                                         sample_sufficient=sufficient,
+                                         observed_failures=observed_failures(scenarios),
                                          checks=checks, reason="sample_or_metric" if checks is None else None)
         out["status"] = verdict(out["arms"])
         return out
