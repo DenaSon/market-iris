@@ -354,6 +354,8 @@ void MI_TestBodyShadow(int &failures)
    MI_Fixture(minutes,1605,101.0);
    const datetime base=D'2026.08.03 00:00';
    for(int i=0;i<1605;i++) minutes[i].time=base+i*60;
+   // Close the penultimate M15 bar lower to create a strict crossover, not an EMA tie.
+   minutes[1589].close=99.0;
    const datetime start=base+1605*60;
    bool ok=MI_BodyWindow(minutes,start,bars);
    MI_Expect(ok && ArraySize(bars)==107 && bars[106].close==101 && bars[106].open==100,
