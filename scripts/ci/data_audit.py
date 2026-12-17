@@ -11,6 +11,7 @@ from pathlib import Path
 
 import ema_attribution
 import ema_body
+import ema_delay
 import market_structure as structure
 import entry_path as entry_path
 import ema_sides
@@ -318,8 +319,9 @@ def main():
         structure_collector=structure.Collector()
         replay=ema_replay.Replay()
         body_study=ema_body.Study(replay)
+        delays=ema_delay.Study(body_study)
         path_collector=entry_path.Collector(point,float(info.trade_tick_size),int(info.digits),
-                                            int(info.trade_stops_level),on_month=body_study.month)
+                                            int(info.trade_stops_level),on_month=delays.month)
         for name,start,end,_ in PERIODS:
             warmup=warmup_period(mt5,symbol,start,end)
             warmup["period"]=name
@@ -365,6 +367,10 @@ def main():
         body.update(source_commit=args.commit,server=args.server,symbol=symbol)
         write_json(args.reports/"ema-body.json",body)
         print("\n".join(ema_body.lines(body)),flush=True)
+        latency=delays.report(body)
+        latency.update(source_commit=args.commit,server=args.server,symbol=symbol)
+        write_json(args.reports/"ema-entry-delay.json",latency)
+        print("\n".join(ema_delay.lines(latency)),flush=True)
         candidate.update(source_commit=args.commit,server=args.server,symbol=symbol,
                          instrument=path_collector.instrument)
         write_json(args.reports/"ema-replay.json",candidate)
@@ -419,6 +425,7 @@ def main():
                  "2021 weeks are samples only. No raw price series, individual strategy signals or event returns were exported."]
         lines+=ema_attribution.lines(attribution)
         lines+=ema_body.lines(body)
+        lines+=ema_delay.lines(latency)
         lines+=structure.markdown(structural)
         lines+=entry_path.markdown(paths)
         lines+=entry_path.direction_lines(control)
