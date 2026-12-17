@@ -27,6 +27,22 @@ def row(day,bars=100,ticks=200,covered=100,valid=200,**changes):
     return result
 
 
+class SymbolClockTests(unittest.TestCase):
+    def probe(self, stamps):
+        times = iter(stamps)
+        calls = iter([100000+i for i in range(13) for _ in range(2)])
+        mt = SimpleNamespace(symbol_info=lambda symbol: SimpleNamespace(time=next(times)))
+        return a.clock_metadata(mt, "XAUUSD_o", now=lambda:next(calls), pause=lambda n:None)
+
+    def test_offset_requires_advancing_updates(self):
+        for offset in (0,2,3):
+            result = self.probe([100000+offset*3600+i for i in range(3)])
+            self.assertEqual(result["relative_to_runner_utc_hours"],offset)
+            self.assertFalse(result["historical_offset_verified"])
+        for stamps in ([100000]*13, [0]*13, list(range(99900,99913)), [100001,100000]):
+            self.assertEqual(self.probe(stamps)["status"],"UNVERIFIED")
+
+
 class AuditTests(unittest.TestCase):
     def test_half_open(self):
         self.assertEqual(list(a.days("2024-10-01","2024-10-03")),[date(2024,10,1),date(2024,10,2)])
