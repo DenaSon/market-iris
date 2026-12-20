@@ -1,6 +1,6 @@
 # MVP-02 — evidence-first strategy research and acceptance
 
-**2026-12-17 · [Candidate 02](EMA-BODY-FREEZE.md) is frozen for research.** Validate execution delay and spread separately, then collect independent and forward-demo evidence. The 76 simulated gold trades are development evidence only. Phase 02F remains open.
+**2026-12-17 · [Candidate 02](EMA-BODY-FREEZE.md) is frozen for research.** Validate execution delay and spread separately, then collect independent and forward-demo evidence. The 76 simulated gold trades are development evidence only. Phase 02F remains open. See [independent evidence preparation](EMA-BODY-INDEPENDENT.md) for source feasibility and separation from the sealed study.
 
 **Decision date:** 2026-12-14. This is the governing Phase 02 plan; earlier increment documents preserve historical experiment protocols. Current scope is research and demo/tester only. Positive results are empirical evidence, not proof of future profitability.
 
